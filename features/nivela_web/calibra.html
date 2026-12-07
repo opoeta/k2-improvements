@@ -1884,16 +1884,15 @@ $("fb-grid").addEventListener("click", async ev => {
   if (!b || ocupado) return;
   if (b.dataset.fbLoad) {
     const tnn = b.dataset.fbLoad;
-    // IMPORTANTE: neste firmware a carga POR COMANDO (BOX_LOAD_MATERIAL) trava o
-    // Klipper no BOX_EXTRUDE_MATERIAL - mesmo homed/quente/cortado, com ou sem
-    // DXC2. So o fluxo NATIVO (tela da impressora / Creality Print) monta o setup
-    // de flush (flush_volume/flush_len/buffer_state) que o extrude exige. Por
-    // isso NAO disparamos o load aqui - orientamos a usar a tela.
-    alert("Para carregar o " + tnn + ", use a TELA da impressora (ou a Creality Print).\n\n"
-      + "Neste firmware o carregamento por comando trava o Klipper no passo de extrusao "
-      + "(key60 em BOX_EXTRUDE_MATERIAL) - so o fluxo nativo funciona.\n\n"
-      + "Depois de carregar pela tela, use a Extrusao manual e os ajustes aqui no painel.");
-    logLinha("// LOAD " + tnn + ": carregue pela TELA (load por comando trava o firmware neste modelo)");
+    // NAO usar BOX_LOAD_MATERIAL TNN=: o wrapper do box.cfg nao repassa o TNN aos
+    // sub-passos e o BOX_EXTRUDE_MATERIAL derruba o Klipper (key60). O macro T<n>
+    // (dxc2.cfg -> CODEX_CFS_SELECT) passa o TNN e funciona. T0=T1A ... T3=T1D, T4=T2A ...
+    const n = (parseInt(tnn[1], 10) - 1) * 4 + "ABCD".indexOf(tnn[2]);
+    if (!(n >= 0 && n <= 15)) { logLinha("!! LOAD: slot inválido " + tnn); return; }
+    if (!(await fbNaoImprimindo())) { logLinha("!! impressão em andamento — abortado"); return; }
+    if (!confirm("Carregar o " + tnn + " (T" + n + ")? Aquece o bico, corta, purga na calha e move o cabeçote.")) return;
+    const pre = await prefixoHome();
+    roda(pre + "T" + n, "CFS: carregando " + tnn, 12, () => fbAtualiza());
     return;
   } else if (b.dataset.fbUnload) {
     if (!confirm("Descarregar o filamento do bico?")) return;
@@ -2359,7 +2358,12 @@ const wizSteps = [
         + '<div class="dica" style="margin-top:6px">Reduza o corte só em passos de <b>0.1 mm</b> e recalibre após cada mudança. Abaixo de <b>0.0</b> pode bater a faca no corpo do extrusor.</div>';
   }},
   { k:"Engate", t:"Engate", render(){
-      return '<p><b>Carregue pela TELA</b> da impressora (ou Creality Print), <b>olhando os últimos 100 mm</b>. Teste as duas caixas. <span style="color:var(--mut)">(Carga por comando trava o firmware — por isso é pela tela.)</span></p>'
+      return '<p><b>Carregue pelo botão abaixo</b> (macro <code>T0</code>…<code>T7</code>), <b>olhando a calha e os últimos 100 mm</b>. Teste as duas caixas. <span style="color:var(--mut)">(Não use <code>BOX_LOAD_MATERIAL</code>: derruba o Klipper.)</span></p>'
+        + '<div class="lin" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:6px">'
+        + '<label ' + WL + '>Slot<br><select id="wiz-slot" style="width:96px">'
+        + ["T1A","T1B","T1C","T1D","T2A","T2B","T2C","T2D"].map((s,i) => '<option value="' + i + '">' + s + ' (T' + i + ')</option>').join("")
+        + '</select></label>'
+        + '<button class="principal" data-wiz-act="load"><i data-ic="load"></i> Carregar slot</button></div>'
         + '<div class="lin" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:6px">'
         + '<label ' + WL + '>buffer_empty_len<br><input type="number" id="wiz-buf" step="0.25" style="width:96px" value="' + wizNum("buffer_empty_len",23.25) + '"></label>'
         + '<button class="salvar" data-wiz-act="savebuf"><i data-ic="save"></i> Salvar buffer</button></div>'
@@ -2367,7 +2371,7 @@ const wizSteps = [
   }},
   { k:"Retração", t:"Retração", render(){
       return '<p>Com o engate estável, ajuste a retração. Descarregue e veja se sai liso, <b>sem re-tentativas</b>.</p>'
-        + '<button class="principal" data-wiz-act="quit"><i data-ic="eject"></i> Descarregar (BOX_QUIT_MATERIAL)</button>'
+        + '<button class="principal" data-wiz-act="quit"><i data-ic="eject"></i> Descarregar (DXC2_END_UNLOAD)</button>'
         + '<div class="lin" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px">'
         + '<label ' + WL + '>Tn_retrude<br><input type="number" id="wiz-ret" step="1" style="width:84px" value="' + wizNum("Tn_retrude",-18) + '"></label>'
         + '<button class="salvar" data-wiz-act="saveret"><i data-ic="save"></i> Salvar retração</button></div>'
@@ -2458,30 +2462,33 @@ $("wiz-body").addEventListener("click", async ev => {
   } else if (act === "savecut") {
     dxcSalvar([["check_cut_pos_x_min", $("wiz-cmin")], ["check_cut_pos_x_max", $("wiz-cmax")]], "Salvando janela do corte");
   } else if (act === "load" || act === "vload") {
-    // Carga por comando trava o Klipper neste firmware (so o fluxo nativo monta o
-    // flush). Orientamos a carregar pela tela e observar os ultimos 100 mm.
-    alert("Carregue pela TELA da impressora (ou Creality Print), observando os últimos 100 mm.\n\n"
-      + "Neste firmware o load por comando trava o Klipper no extrude - só o fluxo nativo funciona.\n\n"
-      + "Depois da carga, ajuste o buffer_empty_len aqui e repita até engatar liso.");
-    logLinha("// Engate: carregue pela TELA (load por comando trava o firmware); depois ajuste o buffer aqui");
+    // BOX_LOAD_MATERIAL TNN= derruba o Klipper (o wrapper nao repassa o TNN); T<n> (dxc2.cfg ->
+    // CODEX_CFS_SELECT) passa o TNN e funciona. Depois de uma descarga que falhou, o CFS fica
+    // com estado velho e o T<n> nao alimenta: FIRMWARE_RESTART + G28 antes.
+    const n = parseInt(($("wiz-slot") || {value:"0"}).value, 10);
+    if (!(n >= 0 && n <= 7)) return;
+    if (!confirm("Carregar o slot T" + n + "? Aquece o bico, corta, purga na calha e move o cabeçote. ASSISTA.")) return;
+    const pre = await prefixoHome();
+    roda(pre + "T" + n, "Carregando T" + n, 12, () => dxcAtualiza());
   } else if (act === "savebuf") {
     dxcSalvar([["buffer_empty_len", $("wiz-buf")]], "Salvando buffer_empty_len");
   } else if (act === "quit") {
-    if (!confirm("Descarregar (BOX_QUIT_MATERIAL)?")) return;
-    roda("BOX_QUIT_MATERIAL", "Descarregando (CFS)", 8);
+    if (!confirm("Descarregar (DXC2_END_UNLOAD)? Corta, recua e confere o sensor.")) return;
+    // zera o contador de tentativas: sem isso o macro recusa depois de 2 usos
+    roda("SET_GCODE_VARIABLE MACRO=DXC2_END_UNLOAD VARIABLE=attempts VALUE=0\nDXC2_END_UNLOAD", "Descarregando (DXC2)", 8, () => dxcAtualiza());
   } else if (act === "saveret") {
     dxcSalvar([["Tn_retrude", $("wiz-ret")]], "Salvando Tn_retrude");
   } else if (act === "savetemp") {
     dxcSalvar([["Tn_extrude_temp", $("wiz-temp")]], "Salvando Tn_extrude_temp");
   } else if (act === "verify") {
-    // Trocas por comando (T0/T4) passam pelo mesmo load/extrude que trava o
-    // Klipper fora de uma impressao. A verificacao real e um PRINT multicolor.
-    alert("A verificação de trocas deve ser feita IMPRIMINDO um teste multicolor "
-      + "(ex. um cubo de 2 cores) pela Creality Print.\n\n"
-      + "Trocar por comando (T0/T4) no console trava o Klipper neste firmware - a troca "
-      + "só monta o flush correto dentro de um print.\n\n"
-      + "Critério de sucesso: sem pausa, sem RETRUDE_ERR6/key865, cores limpas.");
-    logLinha("// Verificação: imprima um teste multicolor pela Creality Print (troca por comando trava fora do print)");
+    // Carga/descarga por T<n> + DXC2_END_UNLOAD ja foram validadas fora de print. A verificacao
+    // final continua sendo um PRINT multicolor (troca real com flush do slicer).
+    alert("A verificação final é IMPRIMINDO um teste multicolor "
+      + "(ex. cubos de 2 cores, sequência por objeto) pelo Orca ou Creality Print.\n\n"
+      + "Antes: carga e descarga por botão (T0…T7 e DXC2_END_UNLOAD) devem fechar sem erro.\n\n"
+      + "Critério de sucesso: sem pausa, sem RETRUDE_ERR6/key865/key863, cores limpas, "
+      + "purga dentro da calha. Se uma descarga falhar: FIRMWARE_RESTART + G28 antes de carregar de novo.");
+    logLinha("// Verificação: imprima um teste multicolor (T<n> e DXC2_END_UNLOAD já validados fora de print)");
   } else if (act === "vunload") {
     if (!confirm("Unload final (DXC2_END_UNLOAD)?")) return;
     roda("DXC2_END_UNLOAD", "Unload final (DXC2)", 8, () => dxcAtualiza());
