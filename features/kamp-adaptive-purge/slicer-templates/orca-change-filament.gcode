@@ -18,6 +18,9 @@ G0 Z{max_layer_z + 0.8} F900
 {endif}
 G1 X0 Y245 F30000
 M106 S255
+; SENSOR (bug real, dez/2026): com o sensor do cabecote ligado, o recuo da troca vira
+; "fim de filamento" e pausa a impressao. Desliga na troca e religa depois do M8200 O.
+SET_FILAMENT_SENSOR SENSOR=filament_sensor ENABLE=0
 M8200 P S[next_extruder]
 M220 S100
 {if long_retractions_when_cut[previous_extruder]}
@@ -60,4 +63,6 @@ K2_FLUSH TOTAL={flush_length} OLD_F={old_filament_e_feedrate} NEW_F={new_filamen
 G0 X160 F12000
 G0 Y345
 M8200 O
+M400
+SET_FILAMENT_SENSOR SENSOR=filament_sensor ENABLE=1
 {endif}
