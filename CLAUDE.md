@@ -66,6 +66,32 @@ devem ser **idempotentes** (`grep -q` antes de acrescentar).
    `features/kamp-adaptive-purge/` com o "PATCH K2": área continua adaptativa,
    contagem travada na do config (5×5 parcial foi validado em produção). Nunca voltar
    o download do upstream sem reaplicar o patch.
+5. **`BOX_LOAD_MATERIAL TNN=T1A` derruba o Klipper (`key60`, dez/2026, fw 1.1.8.0).** O wrapper do
+   `box.cfg` chama `BOX_LOAD_MATERIAL_HEATING/_CUT/_RETRUDE/_EXTRUDE/_FLUSH/_END` **sem repassar o
+   TNN** -> `BOX_EXTRUDE_MATERIAL` recebe `None`. **Carregar por comando = `T0`..`T7`** (DXC2,
+   `CODEX_CFS_SELECT`, passa o TNN certo; T0=T1A ... T3=T1D, T4=T2A ... T7=T2D). O botao "Carregar"
+   do Filament Box da Central chama `T<n>` (+`G28` se nao homed); validado pelo painel. O assistente
+   DXC2 (aba Ajustes) tambem: Engate = seletor de slot + "Carregar slot" (`T<n>`), Retracao =
+   `DXC2_END_UNLOAD` (zera `attempts` antes: o macro recusa depois de 2 usos sem verificar).
+6. **Pos-falha de descarga o CFS fica com estado velho** (`box.filament` preso): o `T0` roda a
+   cadeia inteira em silencio e **nao alimenta**. Cura: `FIRMWARE_RESTART` + `G28`, depois `T0`.
+   Se o CFS voltar `box.state=disconnect`, espere reconectar (~1 min) antes do `T0`.
+7. **Descarga DXC2 (`DXC2_END_UNLOAD`) sobra pedaco no sensor do cabecote** quando o corte nao
+   separa: `key865` (nao saiu da conexao) ou `key863` (recuo ok mas sensor ainda ve filamento).
+   Tire o pedaco a mao (bico quente, pinca) e confira `filament_detected=False` antes do `T0`.
+   Corte validado com `cut_pos_x = -8.00` (era -7.30; janela -9.5..-5.0), gravado no bloco
+   SAVE_CONFIG do `printer.cfg` (backup `printer.cfg.bak-20261207-cut`). 2 ciclos
+   descarregar+`T0` fecharam sem erro e a purga caiu na calha.
+8. **Purga manual:** `X225 Y345` e o ponto de espera (`safe_pos`), **nao** a calha. A calha e
+   `X133 Y378` (`extrude_pos`), so alcancavel dentro da janela `M8200` -> purgue sempre pelo macro
+   (`T0`), nunca com `G1 E` solto. Extrusao a frio (<170 C) da `key111`.
+10. **Anti-gotejamento pos-purga (dez/2026):** `_DXC2_ANTIDRIP` (dxc2.cfg) roda na calha entre o
+   FLUSH e o END do `T<n>`: retrai `retract` mm (4.0) e sopra a ventoinha `fan_ms` ms (6000), ajuste ao
+   vivo com `SET_GCODE_VARIABLE MACRO=_DXC2_ANTIDRIP VARIABLE=retract VALUE=x` (0 desliga). Reduziu o
+   pingado mas nao zerou; suspeita restante = umidade do filamento (CFS 58-62%). Fora de print o `T<n>`
+   termina com `M107` (o `BOX_RESTORE_FAN` devolvia a ventoinha de peca em 100%).
+9. **Y travou 1x (`key789` "posicao tracking" + `key22`)** durante o 1o `T0` pos-firmware 1.1.8.0;
+   com os motores soltos (`M84`) o Y corria livre e o `G28` seguinte passou. Nao reproduziu.
 
 ## Fatos técnicos que NÃO devem ser redescobertos
 
