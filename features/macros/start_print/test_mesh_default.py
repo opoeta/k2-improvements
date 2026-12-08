@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""python3 test_mesh_default.py - renderiza START_PRINT e o wrapper do KAMP com o jinja2
+do Klipper (delimitadores { }). Precisa de jinja2: roda no python da impressora.
+Confere: mesh final gravado como "default" (o G28 de fabrica recarrega ele), sem
+re-escalar; M221 S100; PROFILE repassado pelo wrapper com o PATCH K2 (5x5) intacto."""
+import os
+import re
+
+import jinja2
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FEAT = os.path.join(HERE, "..", "..")
+ENV = jinja2.Environment("{%", "%}", "{", "}")
+
+
+class Obj(dict):
+    # atributo ausente -> AttributeError -> jinja tenta [] -> KeyError -> undefined
+    # (igual ao GetStatusWrapper do Klipper: printer.cartographer sem carto = falso)
+    def __getattr__(self, k):
+        try:
+            return self[k]
+        except KeyError:
+            raise AttributeError(k)
+
+
+def corpo(arquivo, secao):
+    cfg = open(os.path.join(FEAT, arquivo), encoding="utf-8").read()
+    txt = cfg.split("[%s]\n" % secao)[1].split("gcode:\n", 1)[1]
+    txt = re.split(r"^\[", txt, flags=re.M)[0]
+    linhas = [l for l in txt.splitlines() if not l.lstrip().startswith("#")]
+    return "\n".join(re.sub(r"\s+#.*$", "", l) for l in linhas)   # comentario no fim da linha
+
+
+START = corpo("macros/start_print/start_print.cfg", "gcode_macro START_PRINT")
+KAMP = corpo("kamp-adaptive-purge/Adaptive_Meshing.cfg", "gcode_macro BED_MESH_CALIBRATE")
+
+
+def linhas(tpl, printer, **params):
+    out = ENV.from_string(tpl).render(printer=printer, params=Obj(params),
+                                      action_respond_info=lambda m: "",
+                                      action_raise_error=lambda m: "")
+    return [l.strip() for l in out.splitlines() if l.strip()]
+
+
+def impressora(sv, carto=False, extra=True, objetos=()):
+    p = Obj({
+        "gcode_macro _START_PRINT_VARS": Obj(heat_soak=0, offset_default=0, offset_pla=0),
+        "save_variables": Obj(variables=sv),
+        "toolhead": Obj(homed_axes="xyz"),
+        "configfile": Obj(settings=Obj(
+            bed_mesh=Obj(mesh_min=[5.0, 5.0], mesh_max=[345.0, 345.0], probe_count=[5, 5]),
+            **({"k2_mesh_scale": {}} if extra else {}))),
+        "exclude_object": Obj(objects=[Obj(polygon=list(o)) for o in objetos]),
+        "gcode_macro _KAMP_Settings": Obj(verbose_enable=False, probe_dock_enable=False,
+                                          attach_macro="", detach_macro="",
+                                          mesh_margin=0, fuzz_amount=0),
+    })
+    if carto:
+        p["cartographer"] = Obj(state="ready")   # status nao vazio = verdadeiro, como no Klipper
+    return p
+
+
+def depois(ls, prefixo):
+    return [l for l in ls if l.startswith(prefixo)]
+
+
+ESC = {"mesh_scale": 0.3}
+A = dict(BED_TEMP=60, MATERIAL="PLA", CURR_BED_TYPE="Textured PEI Plate")
+
+# ADAPTIVE=1 + escala: escala E grava default no mesmo passo, uma vez, antes do offset
+ls = linhas(START, impressora(ESC), ADAPTIVE=1, **A)
+sc = depois(ls, "BED_MESH_SCALE")
+assert sc == ['BED_MESH_SCALE FACTOR=0.3 TRIM="" SAVE=default'], sc
+assert ls.index(sc[0]) > ls.index("BED_MESH_CALIBRATE ADAPTIVE=1"), "escala depois do mesh"
+assert ls.index(sc[0]) < next(i for i, l in enumerate(ls) if l.startswith("SET_GCODE_OFFSET")), "antes do offset"
+assert "M221 S100" in ls and ls.index("M221 S100") == ls.index("M220 S100") + 1, "M221 junto do M220"
+
+# ADAPTIVE=1 sem escala: o BED_MESH_CALIBRATE ja salva default -> nada a fazer
+assert depois(linhas(START, impressora({}), ADAPTIVE=1, **A), "BED_MESH_SCALE") == []
+
+# ADAPTIVE=0: carrega o perfil por temperatura (cru), escala e grava default
+ls = linhas(START, impressora(ESC), ADAPTIVE=0, **A)
+assert "BED_MESH_PROFILE LOAD=60.0c_0.0c" in ls
+assert ls.index(depois(ls, "BED_MESH_SCALE")[0]) > ls.index("BED_MESH_PROFILE LOAD=60.0c_0.0c")
+assert depois(ls, "BED_MESH_SCALE") == ['BED_MESH_SCALE FACTOR=0.3 TRIM="" SAVE=default']
+# ADAPTIVE=0 sem escala: o default precisa virar o perfil carregado (G28 recarrega ele)
+assert depois(linhas(START, impressora({}), ADAPTIVE=0, **A), "BED_MESH_SCALE") == ["BED_MESH_SCALE SAVE=default"]
+
+# sem a feature mesh_scale: nao manda SAVE= (comando desconhecido abortaria o print)
+assert depois(linhas(START, impressora({}, extra=False), ADAPTIVE=0, **A), "BED_MESH_SCALE") == []
+assert depois(linhas(START, impressora(ESC, extra=False), ADAPTIVE=1, **A), "BED_MESH_SCALE") == ['BED_MESH_SCALE FACTOR=0.3 TRIM=""']
+# Cartographer: fora do escopo, nada muda
+assert depois(linhas(START, impressora(ESC, carto=True), ADAPTIVE=1, **A), "BED_MESH_SCALE") == ['BED_MESH_SCALE FACTOR=0.3 TRIM=""']
+
+# ---- wrapper do KAMP ----
+OBJ = ([[100, 120], [140, 120], [140, 160], [100, 160]],)
+def cal(**params):
+    ls = depois(linhas(KAMP, impressora({}, objetos=OBJ), **params), "_BED_MESH_CALIBRATE")
+    assert len(ls) == 1, ls
+    assert "PROBE_COUNT=5,5" in ls[0], "PATCH K2: contagem travada na do config"
+    return ls[0]
+
+sem = cal(ADAPTIVE=1)                     # START_PRINT adaptativo: igual a antes
+assert "PROFILE" not in sem and "mesh_min=100.0,120.0" in sem and "mesh_max=140.0,160.0" in sem, sem
+p = cal(PROFILE="60.0c_0.0c")             # _CREATE_MESH: perfil guardado = mesa toda
+assert p.endswith("PROFILE=60.0c_0.0c") and "mesh_min=5.0,5.0" in p and "mesh_max=345.0,345.0" in p, p
+ad = cal(PROFILE="adaptive", ADAPTIVE=1)  # ramo carto: area da peca + nome
+assert ad.endswith("PROFILE=adaptive") and "mesh_min=100.0,120.0" in ad, ad
+print("OK")

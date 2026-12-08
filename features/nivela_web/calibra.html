@@ -1455,6 +1455,7 @@ async function prefixoHome(){
   } catch(e){ return "G28\n"; }
 }
 async function roda(cmd, fazendo, minutos, aposOk){
+  if (!livreImprimindo(cmd) && !semImpressao()) return;   // guarda unica de impressao (ver LIVRE_IMPRIMINDO)
   trava(true); setStatus(fazendo, "acompanhe no console abaixo", "busy");
   try {
     try { await gcode(cmd, minutos); }
@@ -1545,15 +1546,26 @@ function nivelInfo(){
 }
 function nivelMarcaVelho(msg){ nivelVelho = {t: Date.now(), msg}; nivelInfo(); }
 setInterval(nivelInfo, 30000);
-// Guarda de movimento: recusa com impressao em curso OU pausada (pcOn vem do
-// polling) e sem estado (polling falhou -> klipperOk=false). Na 1a acao que
-// move, confirma que a mesa esta vazia.
-let mesaVaziaOk = false;
-function podeMover(){
+// Guarda de impressao: recusa com impressao em curso OU pausada (pcOn vem do
+// polling) e sem estado (polling falhou -> klipperOk=false). Serve pra tudo que
+// move, desliga motor, extruda, aquece/esfria ou calibra - mesmo sem mover a mesa.
+function semImpressao(){
   if (pcOn || !klipperOk) {
-    setStatus("Bloqueado", pcOn ? "impressão em curso ou pausada — não movo a mesa" : "sem estado da impressora — espere reconectar", "err");
+    setStatus("Bloqueado", pcOn ? "impressão em curso ou pausada — comando recusado" : "sem estado da impressora — espere reconectar", "err");
     return false;
   }
+  return true;
+}
+// Liberados com impressao em curso/pausada (usados DURANTE o print): ajuste fino
+// de Z, gravar offset/variaveis, PA, velocidade, rotation_distance, ler o mesh.
+// Todas as linhas do script precisam casar; o resto passa pela guarda no roda().
+const LIVRE_IMPRIMINDO = /^(SET_GCODE_OFFSET|SAVE_VARIABLE|SET_PRESSURE_ADVANCE|SET_VELOCITY_LIMIT|SET_EXTRUDER_ROTATION_DISTANCE|Z_OFFSET_APPLY_PROBE|BED_MESH_OUTPUT)(\s|$)/;
+const livreImprimindo = cmd => String(cmd).split("\n").map(l => l.trim()).filter(Boolean).every(l => LIVRE_IMPRIMINDO.test(l));
+// Guarda de movimento: guarda de impressao + na 1a acao que move sobre a mesa,
+// confirma que ela esta vazia (so aquecer nao pergunta).
+let mesaVaziaOk = false;
+function podeMover(){
+  if (!semImpressao()) return false;
   if (!mesaVaziaOk && !confirm("Isto vai mover o bico e a mesa (home, toques do probe).\n\nA mesa está VAZIA (sem peça, folha ou ferramenta)?")) return false;
   return (mesaVaziaOk = true);
 }
@@ -2088,10 +2100,14 @@ $("fb-ed-ok").onclick = async () => {
 };
 $("fb-reload").onclick = () => { if (!ocupado) { fbSpoolman().then(fbAtualiza); spRender(); } };
 // ---------- Ferramentas do CFS ----------
-// guarda: nenhuma acao que mexe no hardware roda durante impressao
+// guarda: nenhuma acao que mexe no hardware roda durante impressao em curso OU
+// pausada; sem leitura do estado tambem recusa (antes deixava passar).
 async function fbNaoImprimindo(){
   try { const q = await rpc("printer.objects.query", {objects:{print_stats:["state"]}});
-    return (((q.status.print_stats || {}).state) || "") !== "printing"; } catch(e){ return true; }
+    const s = ((q.status.print_stats || {}).state) || "";
+    if (s !== "printing" && s !== "paused") return true; } catch(e){}
+  setStatus("Bloqueado", "impressão em curso/pausada ou sem leitura do estado — recusado", "err");
+  return false;
 }
 // Reler RFID de TODOS os slots presentes (via 9999, seguro — nao move hardware)
 $("fb-rfid-all").onclick = async () => {
@@ -2425,6 +2441,7 @@ async function dxcSalvar(pares, msg){
   for (const [k, el] of pares) {
     if (!/^-?\d+(\.\d+)?$/.test(String(el.value).trim())) { logLinha("!! valor inválido em " + k); return; }
   }
+  if (!(await fbNaoImprimindo())) { logLinha("!! DXC2: impressão em andamento — abortado"); return; }   // reinicia o firmware
   if (!confirm("Salvar no box.cfg (com backup) e REINICIAR o firmware?")) return;
   trava(true);
   try {
@@ -2572,7 +2589,7 @@ $("wiz-body").addEventListener("click", async ev => {
   const b = ev.target.closest("button[data-wiz-act]"); if (!b || ocupado) return;
   const act = b.dataset.wizAct;
   // acoes que mexem no hardware exigem impressora parada
-  const precisaParada = ["cutcal","load","quit","vload","verify","vunload"].includes(act);
+  const precisaParada = ["activate","cutcal","load","quit","vload","verify","vunload"].includes(act);
   if (precisaParada && !(await fbNaoImprimindo())) { logLinha("!! rotina: impressão em andamento — abortado"); return; }
   if (act === "activate") {
     if (!confirm("ATIVAR o perfil DXC2? Edita o box.cfg (com backup) e REINICIA o firmware.")) return;
@@ -2842,6 +2859,7 @@ function difsDoPasse(p){
 async function medirRobusto(opts){
   // retorna true/false: em falha o chamador (wizard) NAO avanca com a medicao antiga
   const o = Object.assign({bed:60, noz:140, tilt1:1, rotulo:"Medição", g28:false}, opts || {});
+  if (!semImpressao()) return false;   // wizard: cada medicao re-confere (o print pode ter comecado)
   // toques por ponto: 3 (mediana) na 1a medicao (referencia precisa) e 1 nas
   // re-medicoes (o loop de ajuste que se repete) -> MUITO mais rapido no
   // vai-e-volta. O multi-passe (2-3 rodadas com mediana das difs) ja garante a
@@ -2894,6 +2912,7 @@ async function medirRobusto(opts){
   return ok;
 }
 async function medirRapido(){
+  if (!semImpressao()) return;
   let ok = false, rede = false;
   trava(true); nivelMedindo = true; nivelInfo();
   try {
@@ -3050,7 +3069,7 @@ function perfRender(){
       $("perf-prog").innerHTML = perfResumoHTML(av);
       // final do wizard: desliga os aquecedores (o NIVELA deixa ligados entre medicoes) e afasta o bico
       perfBtn('<i data-ic="check"></i> Concluir e desligar', "principal proximo").onclick = async () => {
-        if (ocupado) return;
+        if (ocupado || !semImpressao()) return;
         trava(true);
         try {
           await gcode("TURN_OFF_HEATERS\nG90\nG1 Z30 F600", 2);
@@ -3161,6 +3180,7 @@ async function perfRef(){
   finally { trava(false); }
 }
 async function perfSlipMede(){
+  if (!semImpressao()) return;
   const cfg = perfNum(), k = PERF_ORDEM[perfSlipIdx];
   trava(true);
   setStatus("Teste " + (perfSlipIdx+1) + "/4", "medindo o " + PERF_NOMES[k] + " (subida)...", "busy");
@@ -3254,6 +3274,7 @@ function papelProg(){
 async function papelVai(k){
   const nome = PAPEL_NOME[k] || k, cfg = papelNum();
   const zAlvo = (k !== "center" && papelZref != null) ? papelZref : cfg.z;
+  if (!semImpressao()) return;
   papelAtual = k;
   trava(true); setStatus("Folha: " + nome, "movendo o bico a Z=" + zAlvo + "mm...", "busy");
   try {
@@ -3330,6 +3351,7 @@ async function papelMoveZ(alvo, rotulo){
   return alvo;
 }
 async function papelNudge(d){
+  if (!semImpressao()) return;
   trava(true);
   try {
     const z = await papelZreal();          // posição fresca, nunca cache
@@ -3342,6 +3364,7 @@ async function papelNudge(d){
 // posicao LIDA na hora (papelZreal) -> piso vale mesmo com cliques repetidos
 // e sem corrida com o poll.
 async function papelJog(d){
+  if (!semImpressao()) return;
   trava(true);
   try {
     const cfg = papelNum();
@@ -3404,7 +3427,7 @@ $("papelval").onclick = () => {
   medirRobusto({bed: papelMesaQuente ? cfg.bed : 0, noz: cfg.noz, tilt1: 0, rotulo: "Validação"});
 };
 $("papelsobe").onclick = async () => {
-  if (ocupado) return;
+  if (ocupado || !semImpressao()) return;
   trava(true);
   try {
     // absoluto via posicao lida (o relativo antigo deixava o Z ao vivo
@@ -3418,6 +3441,7 @@ $("papelsobe").onclick = async () => {
   finally { trava(false); }
 };
 $("papelfim").onclick = async () => {
+  if (!semImpressao()) return;
   trava(true);
   try {
     // DnG A_5_END_COMPLETE: sobe, refaz o home e desliga os aquecedores.
@@ -3444,8 +3468,8 @@ async function resetaMotores(){
   catch(e){ logLinha("!! FIRMWARE_RESTART falhou: desligue na chave antes de fazer home"); }
 }
 $("salvar").onclick = () => { $("salvar").style.display = "none"; roda("SAVE_CONFIG", "Salvando config (Klipper reinicia)", 3, resetaMotores); };
-$("mesh").onclick = () => roda("MESH_IF_NEEDED BED_TEMP=60 CHAMBER_TEMP=0", "Mesh completo 60°C", 25);
-$("home").onclick = () => roda("G28", "Homing XYZ", 6);
+$("mesh").onclick = () => podeMover() && roda("MESH_IF_NEEDED BED_TEMP=60 CHAMBER_TEMP=0", "Mesh completo 60°C", 25);
+$("home").onclick = () => podeMover() && roda("G28", "Homing XYZ", 6);
 $("off").onclick = () => roda("TURN_OFF_HEATERS", "Desligando aquecedores", 1);
 
 async function ligaCamera(){
@@ -3865,7 +3889,7 @@ $("ztilt").onclick = () => {
   roda("Z_TILT_ADJUST", "Alinhando os fusos Z", 15, () => leCalib());
 };
 // mesh
-$("meshcal").onclick  = () => roda("BED_MESH_CALIBRATE", "Criando mesh da mesa toda", 25, () => { leCalib(); $("salvar").style.display = ""; });
+$("meshcal").onclick  = () => podeMover() && roda("BED_MESH_CALIBRATE", "Criando mesh da mesa toda", 25, () => { leCalib(); $("salvar").style.display = ""; });
 $("meshout").onclick  = () => roda("BED_MESH_OUTPUT", "Lendo valores do mesh", 2);
 $("meshclear").onclick= () => roda("BED_MESH_CLEAR", "Limpando o mesh ativo", 2, () => leCalib());
 // probe / z-offset
@@ -3887,7 +3911,7 @@ $("zapply").onclick = () => {
   if (combos.length && !confirm("ATENCAO: voce tem " + combos.length + " offset(s) salvos por placa+material (" + combos.map(zcNome).join(", ") + ").\n\nGravar no probe TAMBEM faria o START_PRINT aplicar a mesma correcao EM DOBRO nessas combinacoes. Recomendado: use um metodo OU o outro (Limpar os salvos antes, ou cancelar aqui).\n\nGravar no probe mesmo assim?")) return;
   roda("Z_OFFSET_APPLY_PROBE", "Gravando o offset no probe", 3, () => { leCalib(); $("salvar").style.display = ""; });
 };
-$("probeacc").onclick = () => roda("PROBE_ACCURACY", "Testando repetibilidade do probe", 8);
+$("probeacc").onclick = () => podeMover() && roda("PROBE_ACCURACY", "Testando repetibilidade do probe", 8);
 // le AGORA o offset aplicado (gcode_move.homing_origin) + o z_offset salvo no
 // probe (configfile) - sem esperar o poll de 8s. Mostra os dois pra nao confundir
 // "offset ao vivo" com "gravado no probe".
@@ -4308,9 +4332,9 @@ $("pidbico").onclick    = () => roda("PID_CALIBRATE HEATER=extruder TARGET=220",
 $("pidbico260").onclick = () => roda("PID_CALIBRATE HEATER=extruder TARGET=260", "PID do bico @260C", 30, () => $("salvar").style.display = "");
 $("pidcamara").onclick  = () => roda("PID_CALIBRATE HEATER=chamber_heater TARGET=50", "PID da camara @50C", 35, () => $("salvar").style.display = "");
 // input shaper
-$("shapercal").onclick = () => roda("SHAPER_CALIBRATE", "Calibrando input shaper (X e Y)", 20, () => { leCalib(); resLista(); $("salvar").style.display = ""; });
-$("resx").onclick = () => roda("TEST_RESONANCES AXIS=X", "Teste de ressonancia no eixo X", 15, () => { resLista(); $("salvar").style.display = ""; });
-$("resy").onclick = () => roda("TEST_RESONANCES AXIS=Y", "Teste de ressonancia no eixo Y", 15, () => { resLista(); $("salvar").style.display = ""; });
+$("shapercal").onclick = () => podeMover() && roda("SHAPER_CALIBRATE", "Calibrando input shaper (X e Y)", 20, () => { leCalib(); resLista(); $("salvar").style.display = ""; });
+$("resx").onclick = () => podeMover() && roda("TEST_RESONANCES AXIS=X", "Teste de ressonancia no eixo X", 15, () => { resLista(); $("salvar").style.display = ""; });
+$("resy").onclick = () => podeMover() && roda("TEST_RESONANCES AXIS=Y", "Teste de ressonancia no eixo Y", 15, () => { resLista(); $("salvar").style.display = ""; });
 $("accq").onclick = () => roda("ACCELEROMETER_QUERY", "Consultando o acelerometro LIS2DW", 3);
 $("axnoise").onclick = () => roda("MEASURE_AXES_NOISE", "Medindo o ruido de base dos eixos", 5);
 // pressure advance
@@ -4393,7 +4417,7 @@ async function paLinha(){
   } catch(e){ setStatus("FALHOU: teste de PA", e.message, "err"); logLinha("!! " + e.message); }
   finally { trava(false); }
 }
-$("palprint").onclick = () => { if (!ocupado) paLinha(); };
+$("palprint").onclick = () => { if (!ocupado && podeMover()) paLinha(); };
 
 // ---------- PA MEDIDO pela celula de carga do bico (sem imprimir peca) ----------
 // O READ_PRES de fabrica devolve no console a forca no bico (3840 amostras = 3 s).
@@ -4875,18 +4899,20 @@ document.querySelectorAll("[data-jog]").forEach(b => b.onclick = () => {
   const [eixo, dir] = b.dataset.jog.split(",");
   const dist = (+dir * jogStep).toFixed(1);
   const f = eixo === "Z" ? 600 : 6000;
+  if (!podeMover()) return;
   gcode("G91\nG1 " + eixo + dist + " F" + f + "\nG90", 2)
     .catch(e => logLinha("!! jog " + eixo + dist + ": " + e.message));
 });
-$("jhome").onclick  = () => roda("G28 X Y", "Homing XY", 5);
-$("jhomez").onclick = () => roda("G28 Z", "Homing Z", 5);
-$("jhomeall").onclick = () => roda("G28", "Homing XYZ", 6);
-$("motoroff").onclick = () => gcode("M84", 1)
+$("jhome").onclick  = () => podeMover() && roda("G28 X Y", "Homing XY", 5);
+$("jhomez").onclick = () => podeMover() && roda("G28 Z", "Homing Z", 5);
+$("jhomeall").onclick = () => podeMover() && roda("G28", "Homing XYZ", 6);
+$("motoroff").onclick = () => semImpressao() && gcode("M84", 1)
   .then(() => logLinha("// motores desligados (M84)"))
   .catch(e => logLinha("!! " + e.message));
 
 // ---------- Aquecimento (alvos e presets) ----------
 function aquece(heater, t){
+  if (!semImpressao()) return;
   gcode("SET_HEATER_TEMPERATURE HEATER=" + heater + " TARGET=" + t, 1)
     .then(() => logLinha("// " + heater + " -> " + t + "°C"))
     .catch(e => logLinha("!! " + e.message));
