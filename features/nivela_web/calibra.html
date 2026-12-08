@@ -27,6 +27,16 @@
     --txt:rgba(0,0,0,.87); --mut:rgba(0,0,0,.6); --dim:rgba(0,0,0,.38); --line:rgba(0,0,0,.12);
   }
   * { box-sizing:border-box; margin:0; padding:0; }
+  :root { color-scheme:dark; }
+  body.light { color-scheme:light; }
+  /* base de todos os campos; as regras de .lin e dos dialogs sobrepoem */
+  input[type=number], input[type=text], select {
+    background:var(--card2); color:var(--txt); border:1px solid var(--line); border-radius:4px;
+    padding:6px 8px; font-size:.82rem; font-family:inherit; max-width:100%;
+  }
+  /* as setinhas comiam o valor nos campos estreitos */
+  input[type=number] { -moz-appearance:textfield; appearance:textfield; }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
   @keyframes surge { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
   @keyframes pop { 0% { opacity:0; transform:scale(.9); } 60% { transform:scale(1.02); } 100% { opacity:1; transform:scale(1); } }
   @keyframes pisca { 0%,100% { opacity:1; } 50% { opacity:.45; } }
@@ -96,7 +106,7 @@
   }
   button:active:not(:disabled) { transform:scale(.96); }
   button:hover:not(:disabled) { filter:brightness(1.12); box-shadow:var(--elev2); }
-  button.principal { background:var(--primary); color:#fff; flex:1 1 100%; font-size:.86rem; }
+  button.principal { background:var(--primary); color:#fff; }
   button.salvar { background:var(--warn); color:#fff; animation:pop .4s ease both; }
   button.ghost { background:transparent; border:1px solid var(--line); box-shadow:none; }
   button.perigo { background:var(--bad); color:#fff; }
@@ -266,7 +276,7 @@
   .lin { display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap; }
   .lin label { font-size:.74rem; color:var(--mut); min-width:74px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
   .lin input[type=number], .lin input[type=text] {
-    width:96px; padding:9px 10px; border-radius:4px; border:1px solid var(--line); background:var(--card2);
+    width:96px; padding:9px 8px; border-radius:4px; border:1px solid var(--line); background:var(--card2);
     color:var(--txt); font-size:.86rem; font-family:'Roboto Mono',monospace; transition:border-color .2s, box-shadow .2s;
   }
   .lin input:focus { outline:0; border-color:var(--primary); box-shadow:0 0 0 2px var(--primary-soft); }
@@ -567,7 +577,7 @@
         <span style="align-self:center;color:var(--dim);font-size:.7rem">mm</span>
       </div>
       <div class="botoes">
-        <button id="jhomeall" class="principal" style="flex:1 1 auto"><i data-ic="home"></i> Home XYZ (G28)</button>
+        <button id="jhomeall" class="principal" style="align-self:flex-start"><i data-ic="home"></i> Home XYZ (G28)</button>
         <button id="motoroff" class="ghost"><i data-ic="power"></i> Desligar motores</button>
       </div>
     </div>
@@ -948,6 +958,10 @@
   </div>
 </details>
 
+<div class="aviso">
+  Cada card manda <b>SUBIR</b> ou <b>DESCER</b> o canto (medido pelo probe — sempre certo). Sentido (padrão Klipper CW-M4, confirmado na K2 Plus): <b>SUBIR = horário</b> • <b>DESCER = anti-horário</b>. Na dúvida gire um pouco e aperte RELER — se o desvio <b>aumentar</b>, inverta.<br>
+  Repita a medição até todos ✓ OK (≤ 18°). Após PID concluído, aperte SALVAR para gravar.
+</div>
 </div>
 
 <div class="aba" data-aba="ajustes" role="tabpanel">
@@ -1100,10 +1114,6 @@
   <button id="cmdgo" title="Enviar comando"><i data-ic="terminal"></i></button>
 </div>
 
-<div class="aviso">
-  Cada card manda <b>SUBIR</b> ou <b>DESCER</b> o canto (medido pelo probe — sempre certo). Sentido (padrão Klipper CW-M4, confirmado na K2 Plus): <b>SUBIR = horário</b> • <b>DESCER = anti-horário</b>. Na dúvida gire um pouco e aperte RELER — se o desvio <b>aumentar</b>, inverta.<br>
-  Repita a medição até todos ✓ OK (≤ 18°). Após PID concluído, aperte SALVAR para gravar.
-</div>
 <script>
 const base = location.protocol + "//" + location.hostname + ":7125";
 const $ = id => document.getElementById(id);
@@ -1856,10 +1866,12 @@ function fbRender(boxes, meta){
       }
       const est = s.w9state === 3 ? '<span class="fb-state carregado"><span class="p"></span>alimentando</span>'
         : s.w9state === 4 ? '<span class="fb-state carregado"><span class="p"></span>retraindo</span>'
-        : s.active ? '<span class="fb-state carregado"><span class="p"></span>carregado</span>' : '<span class="fb-state pronto">pronto</span>';
+        : s.active ? '<span class="fb-state carregado"><span class="p"></span>carregado</span>'
+        // a 9999 da state=1 ate pra slot sem nada cadastrado: nao afirmar que esta pronto
+        : s.type ? '<span class="fb-state pronto">pronto</span>' : '<span class="fb-state vazio">sem dados</span>';
       const m = [];
       if (s.tmin || s.tmax) m.push((s.tmin || "?") + "–" + (s.tmax || "?") + "°C");
-      if (s.pa) m.push("PA " + s.pa);
+      if (+s.pa) m.push("PA " + (+s.pa).toFixed(3));
       if (sp && sp.resta != null) m.push(Math.round(sp.resta) + "g");
       html += '<div class="fb-slot cheio' + (s.active ? " on" : "") + '" style="--fc:' + (s.cor || "#888") + '">'
         + '<div class="fb-top"><span class="fb-tnn" title="' + fbNfatTit(s.tnn) + '">' + s.tnn + fbNfat(s.tnn) + '</span>' + est + '</div>'
