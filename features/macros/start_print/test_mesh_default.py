@@ -47,9 +47,11 @@ def impressora(sv, carto=False, extra=True, objetos=()):
         "gcode_macro _START_PRINT_VARS": Obj(heat_soak=0, offset_default=0, offset_pla=0),
         "save_variables": Obj(variables=sv),
         "toolhead": Obj(homed_axes="xyz"),
-        "configfile": Obj(settings=Obj(
-            bed_mesh=Obj(mesh_min=[5.0, 5.0], mesh_max=[345.0, 345.0], probe_count=[5, 5]),
-            **({"k2_mesh_scale": {}} if extra else {}))),
+        # como no Klipper: settings so lista secoes com opcao LIDA ([k2_mesh_scale] nao
+        # tem nenhuma, entao nunca aparece la); config lista todas as secoes do cfg
+        "configfile": Obj(
+            settings=Obj(bed_mesh=Obj(mesh_min=[5.0, 5.0], mesh_max=[345.0, 345.0], probe_count=[5, 5])),
+            config=Obj({"k2_mesh_scale": {}} if extra else {})),
         "exclude_object": Obj(objects=[Obj(polygon=list(o)) for o in objetos]),
         "gcode_macro _KAMP_Settings": Obj(verbose_enable=False, probe_dock_enable=False,
                                           attach_macro="", detach_macro="",
