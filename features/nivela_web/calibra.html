@@ -270,6 +270,12 @@
     margin-left:8px; font-size:.72rem; font-weight:500; color:var(--primary); background:var(--primary-soft);
     border-radius:16px; padding:2px 9px; font-family:'Roboto Mono',monospace; text-transform:none; letter-spacing:0;
   }
+  #passos { list-style:none; margin:0 0 8px; padding:0; display:flex; flex-direction:column; gap:6px; }
+  #passos li { display:flex; gap:8px; align-items:center; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font-size:.8rem; }
+  #passos li.agora { border-color:var(--primary); }
+  #passos label { display:flex; gap:8px; align-items:center; flex:1; }
+  #passos small { display:block; color:var(--mut); }
+  details.acc { scroll-margin-top:90px; }
   .acc-tag.vazio { color:var(--dim); background:transparent; border:1px solid var(--line); }
   .dica { color:var(--mut); font-size:.76rem; line-height:1.55; margin-bottom:10px; }
   .dica b { color:var(--txt); }
@@ -668,7 +674,15 @@
 </div>
 
 <div class="aba" data-aba="calibrar" role="tabpanel">
-<div class="dica">Calibre <b>na ordem</b>. <b>1–6</b> são da máquina: faça uma vez (e de novo se mexer na mecânica). <b>7–9</b> são por filamento/perfil: refaça a cada filamento novo. O Z-offset fino de cada placa você acerta imprimindo, pela barra que aparece embaixo.</div>
+<div class="dica">Siga o <b>passo a passo</b> (a ordem não é a numeração dos cards). <b>1–6</b> são da máquina: faça uma vez (e de novo se mexer na mecânica). <b>7–9</b> são por filamento/perfil: refaça a cada filamento novo. O Z-offset fino de cada placa você acerta imprimindo, pela barra que aparece embaixo.</div>
+
+<details class="acc" open>
+  <summary><i data-ic="check"></i> Passo a passo do hardware <span class="acc-tag vazio" id="tag-passos">—</span></summary>
+  <div class="acc-body">
+<ol id="passos"></ol>
+<div class="lin" style="gap:8px"><button id="passos-zera" class="ghost">Recomeçar</button><span class="dica" id="passos-msg" style="margin:0"></span></div>
+  </div>
+</details>
 
 <details class="acc">
   <summary><i data-ic="settings"></i> <b class="acc-num">1</b> Tensão das correias (X/Y)</summary>
@@ -4866,6 +4880,62 @@ function abaMostra(nome){
 }
 document.querySelectorAll("#abas button").forEach(b => b.onclick = () => abaMostra(b.dataset.aba));
 (() => { let ini = "imprimir"; try { ini = localStorage.getItem(ABA_LS) || ini; } catch(e){} abaMostra(ini); })();
+// ---------- Passo a passo do hardware ----------
+// a ordem de calibrar nao e a numeracao dos cards (parafusos antes do shaper).
+// O progresso fica no banco do Moonraker: vale no PC e no celular.
+// [id, titulo, o que fazer, numero do card que abre (0 = so manual)]
+const PASSOS = [
+  ["fisico", "Conferir a máquina", "Desligada na chave: bico e placa limpos, Y e mesa correndo livres, nada frouxo.", 0],
+  ["correias", "Tensão das correias", "Leia X e Y. Só aplique outro valor se precisar.", 1],
+  ["parafusos", "Z-tilt e parafusos", "Meça quente e gire só o que o card pedir.", 4],
+  ["shaper", "Input Shaper", "Calibrar automático e depois SALVAR.", 2],
+  ["pid", "PID do bico e da mesa", "Um de cada vez, SALVAR depois de cada um.", 3],
+  ["mesh", "Mesh da mesa", "Com a mesa aquecida há pelo menos 10 minutos.", 5],
+  ["zoffset", "Z-offset por placa", "Imprima a 1ª camada, ajuste pela barra e salve.", 6],
+];
+let passosFeitos = {};   // id -> data "dd/mm"
+function passosPinta(){
+  const prox = PASSOS.find(p => !passosFeitos[p[0]]);
+  $("tag-passos").textContent = PASSOS.filter(p => passosFeitos[p[0]]).length + "/" + PASSOS.length;
+  $("passos").innerHTML = PASSOS.map(([id, titulo, txt, card], i) =>
+    '<li class="' + (prox && prox[0] === id ? "agora" : "") + '"><label><input type="checkbox" data-passo="' + id + '"' +
+    (passosFeitos[id] ? " checked" : "") + '><span><b>' + (i + 1) + ". " + titulo + "</b>" +
+    "<small>" + (passosFeitos[id] ? "feito em " + escHtml(passosFeitos[id]) : txt) + "</small></span></label>" +
+    (card ? '<button class="ghost" data-card="' + card + '">Abrir</button>' : "") + "</li>").join("");
+}
+async function passosGrava(){
+  passosPinta();
+  try {
+    const r = await fetch(base + "/server/database/item", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({namespace:"k2central", key:"passos", value:passosFeitos})});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    $("passos-msg").textContent = "";
+  } catch(e) { $("passos-msg").textContent = "Não salvou: " + e.message; }
+}
+$("passos").onchange = ev => {
+  const id = ev.target.dataset.passo;
+  if (ev.target.checked) passosFeitos[id] = new Date().toLocaleDateString("pt-BR", {day:"2-digit", month:"2-digit"});
+  else delete passosFeitos[id];
+  passosGrava();
+};
+$("passos").onclick = ev => {
+  const n = ev.target.dataset.card;
+  if (!n) return;
+  const card = [...document.querySelectorAll('.aba[data-aba="calibrar"] details.acc')]
+    .find(d => d.querySelector("summary .acc-num")?.textContent === n);
+  card.open = true;
+  card.scrollIntoView({behavior:"smooth", block:"start"});
+};
+$("passos-zera").onclick = () => {
+  if (!confirm("Desmarcar todos os passos? (não muda nada na impressora)")) return;
+  passosFeitos = {};
+  passosGrava();
+};
+passosPinta();
+fetch(base + "/server/database/item?namespace=k2central&key=passos")
+  .then(r => r.ok ? r.json() : null)   // 404 = nunca marcou nada
+  .then(j => { if (j) { passosFeitos = j.result.value || {}; passosPinta(); } })
+  .catch(() => {});
 // textos longos das dicas: mostra 2 linhas + "ver mais" (so dicas estaticas, sem id)
 document.querySelectorAll(".aba .dica:not([id])").forEach(d => {
   if (d.textContent.trim().length < 170 || d.parentElement.classList.contains("lin")) return;
