@@ -88,6 +88,13 @@ run_step dxc2               features/dxc2/install.sh
 # Purga adaptativa KAMP (LINE_PURGE) - exige Label objects no slicer
 run_step kamp               features/kamp-adaptive-purge/install.sh
 
+# ---------- Reset dos motores/MCU ----------
+# Os passos acima reiniciam so o processo do Klipper; sem isto o proximo home pode
+# andar ao contrario. Nao aborta a instalacao se falhar.
+echo "==> FIRMWARE_RESTART final..."
+sleep 15
+python3 ${SCRIPT_DIR}/scripts/mcu_reset.py || echo "W: DESLIGUE e religue na chave antes de qualquer home."
+
 echo ""
 echo "============================================"
 echo " Instalacao concluida! (firmware 1.1.6.x / 1.1.7.x)"
