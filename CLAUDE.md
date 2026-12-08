@@ -233,10 +233,11 @@ pesquisa do CFS no OrcaSlicer, receitas de curl. **Leia sob demanda.**
   Z-offset: a Central grava `pa_<material>` no `k2_vars.cfg` e o `START_PRINT`
   reaplica `SET_PRESSURE_ADVANCE` a cada print (é transitório, zera no restart).
   Cadeia: material exato → material-BASE (PLA-CF cai em `pa_pla`) → `pa_default`.
-  Só aplica se houver valor salvo; senão deixa o default do slicer. **Auto-PA por
-  célula de carga (prtouch/CS1237, `READ_PRES` ~1280 Hz)** é experimental: a Central
-  mede a contrapressão por vazão (SNR/vazão-máx); derivar o K a partir da força
-  ainda é P&D (depende do sinal real da cabeça).
+  Só aplica se houver valor salvo; senão deixa o default do slicer. **PA medido pela célula de carga
+  (dez/2026, card 7 "Medir PA"):** `READ_PRES C=3840` (stock, 3 s) lê a força no bico enquanto
+  extruda; o PA só age em movimento com X/Y, então vai e vem X133–141 na calha; o valor sai do
+  degrau de DESCIDA do fluxo. Validado com Hyper PLA 220 C: sensor 0,052, peça 0,045–0,055.
+  Cálculo testado em `features/nivela_web/dev-mock/test_pa.js`. Não gravado sozinho.
 - **Parafusos — convenção FECHADA com fonte (pesquisa jul/2026).** Klipper
   `Config_Reference`, `screw_thread: CW-M4`: *"A clockwise rotation of the knob
   **decreases the gap** between the nozzle and the bed"* → **horário = mesa SOBE**,

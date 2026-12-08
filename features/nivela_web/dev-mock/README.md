@@ -10,6 +10,8 @@ cp features/nivela_web/dev-mock/* /tmp/sp/ && cd /tmp/sp
 bash roda_teste2.sh /tmp/sp shot9.js troca    # modos: troca | parado | sem (sem porta 9999)
 ```
 
+Cálculo do "Medir PA" (card 7), sem navegador: `node features/nivela_web/dev-mock/test_pa.js`.
+
 Precisa de `playwright` global (`NODE_PATH=$(npm root -g)`). `roda_teste2.sh` guarda os PIDs
 (não usar `pkill -f` com padrão que case com o próprio shell). Os dados dos slots no mock
 são os reais do CFS do usuário (T1C vazio).
