@@ -34,12 +34,13 @@ class FakeGcmd:
         self.factor, self.msgs = factor, []
 
     trim = ''
+    save = ''
 
     def get_float(self, name, default, minval=None, maxval=None):
         return default if self.factor is None else self.factor
 
     def get(self, name, default=None):
-        return self.trim
+        return {'TRIM': self.trim, 'SAVE': self.save}.get(name, default)
 
     def respond_info(self, m):
         self.msgs.append(m)
@@ -47,7 +48,10 @@ class FakeGcmd:
 
 class FakeBedMesh:
     def __init__(self, z_mesh):
-        self.z_mesh, self.set_to = z_mesh, None
+        self.z_mesh, self.set_to, self.salvos = z_mesh, None, []
+        # pmgr.save_profile grava o mesh ATIVO (o set_mesh mais recente)
+        self.pmgr = types.SimpleNamespace(
+            save_profile=lambda n: self.salvos.append((n, (self.set_to or self.z_mesh).probed_matrix)))
 
     def set_mesh(self, m):
         self.set_to = m
@@ -86,11 +90,11 @@ sys.modules['extras.k2_mesh_scale'] = mod
 spec.loader.exec_module(mod)
 
 
-def run(z_mesh, factor, trim=''):
+def run(z_mesh, factor, trim='', save=''):
     bm = FakeBedMesh(z_mesh)
     ext = mod.load_config(FakeConfig(FakePrinter(bm)))
     g = FakeGcmd(factor)
-    g.trim = trim
+    g.trim, g.save = trim, save
     ext.cmd_BED_MESH_SCALE(g)
     return bm, g
 
@@ -108,6 +112,16 @@ assert bm.set_to is None, 'FACTOR=1 e no-op'
 
 bm, g = run(FakeZMesh({}, None), 0.5)
 assert bm.set_to is None and 'sem mesh' in g.msgs[0], 'sem mesh ativo nao escala'
+assert bm.salvos == [], 'sem SAVE nao grava perfil'
+# SAVE=default grava o mesh ESCALADO (o que o G28 de fabrica recarrega)
+bm, g = run(orig, 0.25, save='default')
+assert bm.salvos == [('default', [[0.0, -0.15], [-0.075, -0.165]])], bm.salvos
+# FACTOR=1 sem TRIM: nao reconstroi, mas grava o mesh ativo (ex. carregado de 60.0c_0.0c)
+bm, g = run(orig, 1.0, save='default')
+assert bm.set_to is None and bm.salvos == [('default', orig.probed_matrix)], bm.salvos
+# sem mesh ativo: nada a gravar
+bm, g = run(FakeZMesh({}, None), 0.5, save='default')
+assert bm.salvos == []
 # TRIM: grade com 0.01 em tudo + 0.05 na coluna X=175 (idx 2); mesh 3x3 em 75..275
 tab = ','.join('0.05' if c == 2 else '0.01' for r in range(5) for c in range(5))
 m = FakeZMesh({'min_x': 75.0, 'max_x': 275.0, 'min_y': 75.0, 'max_y': 275.0}, None)

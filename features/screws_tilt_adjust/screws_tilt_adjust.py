@@ -11,8 +11,12 @@ def _acao_pt(sign, full_turns, minutes):
     # Traduz o ajuste para graus (exibido no dialog do Fluidd)
     m = int(minutes)
     tot = full_turns * 60 + m
+    # Regra UNICA (igual a Central e ao _RELATORIO_PARAFUSOS): <=3 min OK,
+    # 4-5 no limite (zona morta, nao gire), >=6 girar
     if tot <= 3:
         return "OK"
+    if tot <= 5:
+        return "NO LIMITE - nao gire"
     # A instrucao inequivoca vem da MEDICAO, nao de sentido: sign=CW => canto
     # probado abaixo da base => SUBIR; sign=CCW => acima => DESCER. Sentido
     # fisico (Klipper Config_Reference, screw_thread CW-M4): CW/horario diminui
@@ -35,6 +39,9 @@ class ScrewsTiltAdjust:
         self.results = []
         self.max_diff = None
         self.max_diff_error = False
+        # hora (reactor.monotonic) da ultima medicao: a Central calcula a idade
+        # com o eventtime da resposta do Moonraker (mesmo relogio)
+        self.measured_at = None
         # Read config
         for i in range(99):
             prefix = "screw%d" % (i + 1,)
@@ -140,11 +147,13 @@ class ScrewsTiltAdjust:
     def get_status(self, eventtime):
         return {'error': self.max_diff_error,
             'max_deviation': self.max_diff,
-            'results': self.results}
+            'results': self.results,
+            'measured_at': self.measured_at}
 
     def probe_finalize(self, offsets, positions):
         self.results = {}
         self.max_diff_error = False
+        self.measured_at = self.printer.get_reactor().monotonic()
         # Factors used for CW-M3, CCW-M3, CW-M4, CCW-M4, CW-M5, CCW-M5, CW-M6
         #and CCW-M6
         threads_factor = {0: 0.5, 1: 0.5, 2: 0.7, 3: 0.7, 4: 0.8, 5: 0.8,

@@ -16,6 +16,13 @@
 # fixa (mm) ao mesh ja escalado, interpolada bilinear nas coordenadas de cada no
 # (fora da grade: trava na borda). Vem da medicao fisica de pastilhas (nov/2026): o
 # PR Touch erra de forma NAO uniforme em relacao ao gap real (centro/anel x cantos).
+#
+# SAVE=<perfil> (opcional) grava o mesh ATIVO resultante nesse perfil (so na sessao,
+# como o BED_MESH_CALIBRATE; o SAVE_CONFIG e que persiste). Existe porque o
+# homing_override de fabrica termina com BED_MESH_PROFILE LOAD="default" e o
+# BED_MESH_PROFILE SAVE=default e recusado pelo Klipper (nome reservado): sem isso
+# um G28 no meio do print (pausa) trocava o mesh escalado pelo cru. Grava mesmo com
+# FACTOR=1 e sem TRIM (mesh carregado de outro perfil vira o "default").
 
 from . import bed_mesh
 
@@ -53,6 +60,7 @@ class K2MeshScale:
             gcmd.respond_info('BED_MESH_SCALE: sem mesh ativo, nada a escalar')
             return
         trim = gcmd.get('TRIM', '').strip()
+        save = gcmd.get('SAVE', '').strip()
         table = None
         if trim:
             try:
@@ -64,6 +72,8 @@ class K2MeshScale:
                                  % (TRIM_N * TRIM_N))
             table = [vals[r * TRIM_N:(r + 1) * TRIM_N] for r in range(TRIM_N)]
         if factor == 1.0 and table is None:
+            if save:
+                bedmesh.pmgr.save_profile(save)
             return
         matrix = [[z * factor for z in row] for row in z_mesh.probed_matrix]
         if table is not None:
@@ -85,6 +95,8 @@ class K2MeshScale:
         gcmd.respond_info(
             'BED_MESH_SCALE: mesh x%.3f%s aplicado (faixa %.3f a %.3f mm)'
             % (factor, ' + trim' if table else '', lo, hi))
+        if save:
+            bedmesh.pmgr.save_profile(save)
 
 
 def load_config(config):

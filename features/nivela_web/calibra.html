@@ -124,6 +124,7 @@
   .temps b { color:var(--txt); font-variant-numeric:tabular-nums; }
   /* ---------- nivelamento (cantos) ---------- */
   .mesa-wrap { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:8px; }
+  .mesa-wrap.velho { opacity:.45; transition:opacity .3s; }   /* medindo ou medicao antiga */
   .mesa {
     grid-column:1/3; text-align:center; background:var(--primary-soft);
     border:1.5px dashed var(--line); border-radius:6px; padding:14px 8px; color:var(--mut); font-weight:500; font-size:.8rem; letter-spacing:.05em;
@@ -736,20 +737,21 @@
 <details class="acc">
   <summary><i data-ic="screw"></i> <b class="acc-num">4</b> Nivelamento dos parafusos <span class="acc-tag vazio" id="tag-nivel">—</span></summary>
   <div class="acc-body">
-    <div class="dica">Mede os 4 cantos com o probe e diz quanto girar cada knob. <b>MEDIR</b> aquece <b>bico 140°C</b> (ele É o sensor) + mesa 60°C, alinha os fusos e faz <b>2–3 passes</b> — o card mostra a <b>repetibilidade</b> de cada canto. Depois de girar um knob use <b>Re-medir</b> (1 passe rápido, sem re-alinhar os fusos — mesma referência). Repita até todos <b>✓ OK</b> (≤ 18°).</div>
+    <div class="dica">Mede os 4 cantos com o probe e diz quanto girar cada knob. <b>MEDIR</b> aquece <b>bico 140°C</b> (ele É o sensor) + mesa 60°C, alinha os fusos e faz <b>2–3 passes</b> — o card mostra a <b>repetibilidade</b> de cada canto. Depois de girar um knob use <b>Re-medir</b> (1 passe rápido, sem re-alinhar os fusos — mesma referência). Repita até todos <b>✓ OK</b> (≤ 18°; até 30° = no limite, não gire).</div>
     <div class="botoes">
       <button id="medir" class="principal"><i data-ic="ruler"></i> MEDIR robusto (2–3 passes)</button>
       <button id="frio"><i data-ic="target"></i> Re-medir (1 passe)</button>
       <button id="reler"><i data-ic="refresh"></i> Reler</button>
       <button id="parar-homing" title="Aborta um homing errado sem e-stop total" style="border-color:var(--bad);color:var(--bad)"><i data-ic="stop"></i> Parar Homing</button>
     </div>
-    <div class="mesa-wrap">
+    <div class="mesa-wrap" id="nivel-mapa">
       <div class="canto" id="screw4"><h3>TRASEIRO ESQUERDO</h3><div class="acao">—</div></div>
       <div class="canto" id="screw3"><h3>TRASEIRO DIREITO</h3><div class="acao">—</div></div>
       <div class="mesa">MESA — FRENTE ⬇ (você)</div>
       <div class="canto" id="screw1"><h3>FRENTE ESQUERDO</h3><div class="acao">—</div></div>
       <div class="canto" id="screw2"><h3>FRENTE DIREITO</h3><div class="acao">—</div></div>
     </div>
+    <div class="det" id="nivel-idade"></div>
     <div class="botoes" style="margin-top:10px">
       <button id="perf" class="principal"><i data-ic="wrench"></i> Nivelamento Perfeito (wizard)</button>
       <button id="ztilt"><i data-ic="target"></i> Z_TILT_ADJUST (alinhar os fusos Z)</button>
@@ -759,7 +761,7 @@
       <div class="dica" id="perf-dica" style="margin:10px 0 8px"></div>
       <div class="lin" id="perf-cfg" style="gap:14px;margin:0 0 6px">
         <label style="min-width:auto">Mesa °C <input type="number" id="perf-bed" value="60" step="5" min="0" max="110" style="width:56px"></label>
-        <label style="min-width:auto">Bico °C <input type="number" id="perf-noz" value="140" step="5" min="0" max="260" style="width:56px"></label>
+        <label style="min-width:auto">Bico °C <input type="number" id="perf-noz" value="140" step="5" min="0" max="180" style="width:56px"></label>
       </div>
       <div class="botoes" id="perf-acoes"></div>
       <div class="dica" id="perf-prog" style="margin-top:8px"></div>
@@ -769,7 +771,7 @@
       <div class="lin" id="papelcfg" style="gap:14px;margin:0 0 4px">
         <label style="min-width:auto">Folha (mm) <input type="number" id="papel-z" value="0.10" step="0.01" min="0.02" max="0.6" style="width:64px"></label>
         <label style="min-width:auto">Mesa °C <input type="number" id="papel-bed" value="60" step="5" min="0" max="110" style="width:56px"></label>
-        <label style="min-width:auto">Bico °C <input type="number" id="papel-noz" value="140" step="5" min="0" max="260" style="width:56px"></label>
+        <label style="min-width:auto">Bico °C <input type="number" id="papel-noz" value="140" step="5" min="0" max="180" style="width:56px"></label>
       </div>
       <div class="botoes" id="papelini">
         <button id="papelquente" class="principal"><i data-ic="flame"></i> Iniciar (aquece + home quente)</button>
@@ -1213,7 +1215,9 @@ function ocupaBotao(btn, ocupado, textoOcupado){
 let temps = [], klipperOk = false, ocupado = false;
 
 // ---------- Estado / status ----------
+let falhaFixa = false;   // FALHOU de uma acao: o polling de 1 s nao apaga ate a proxima acao
 function setStatus(fazendo, detalhe, modo){
+  falhaFixa = modo === "err" && /^(FALHOU|Falha|Bloq)/.test(fazendo);
   $("fazendo").textContent = fazendo;
   if (detalhe !== null) $("detalhe").textContent = detalhe;
   $("dot").className = "dot " + (modo || "");
@@ -1222,10 +1226,12 @@ let perfAtivo = false;                          // wizard "Nivelamento Perfeito"
 const PERF_EXT = ["ztilt","medir","frio","papel"];   // botoes que movem fusos/Z: travados durante o wizard
 function trava(v){
   ocupado = v;
+  if (v) falhaFixa = false;   // nova acao: o FALHOU anterior pode sair
   // desabilita tudo que dispara gcode; deixa a luz e o console livres
   document.querySelectorAll("details.acc button, .barra-global button")
     .forEach(b => {
       if (b.classList.contains("busy") || b.id === "pac-stop") return;   // Parar do PA controla o proprio estado
+      if (b.id === "parar-homing") return;   // parada de emergencia nunca trava
       // durante o wizard, os botoes que mexem nos fusos/Z ficam SEMPRE travados
       // (mover os fusos entre as duas medicoes corromperia o delta por parafuso)
       if (!v && perfAtivo && PERF_EXT.includes(b.id)) { b.disabled = true; return; }
@@ -1331,8 +1337,10 @@ function aplicaStatus(st){
   }
   if (!ocupado) {
     klipperOk = true;
-    if (ultimo.idle === "Printing") setStatus("Executando comando...", null, "busy");
-    else setStatus("Pronta", "ociosa" + (ultimo.bedT > 0 || ultimo.extT > 0 ? " — aquecedores LIGADOS" : ""), "on");
+    if (!falhaFixa) {
+      if (ultimo.idle === "Printing") setStatus("Executando comando...", null, "busy");
+      else setStatus("Pronta", "ociosa" + (ultimo.bedT > 0 || ultimo.extT > 0 ? " — aquecedores LIGADOS" : ""), "on");
+    }
   }
   // guarda o valor bruto de cada sensor descoberto e repinta o painel
   let mudou = false;
@@ -1447,6 +1455,7 @@ async function prefixoHome(){
   } catch(e){ return "G28\n"; }
 }
 async function roda(cmd, fazendo, minutos, aposOk){
+  if (!livreImprimindo(cmd) && !semImpressao()) return;   // guarda unica de impressao (ver LIVRE_IMPRIMINDO)
   trava(true); setStatus(fazendo, "acompanhe no console abaixo", "busy");
   try {
     try { await gcode(cmd, minutos); }
@@ -1498,8 +1507,88 @@ function gaugeSVG(g, horario, cor){
     '" transform="rotate(' + rotSeta + ' 50 10)"/></g>' +
     '<text x="50" y="57" text-anchor="middle" font-size="21" font-weight="800" fill="#eceff1">' + rotulo + '</text></svg>';
 }
+// NIVEL-REGRA-INICIO
+// Regra UNICA do veredito por canto, a mesma do screws_tilt_adjust.py
+// (_acao_pt) e do _RELATORIO_PARAFUSOS do macro. Entrada: adjust_raw "VV:MM"
+// (voltas:minutos de volta, 1 min = 6 graus ~ 0,0117 mm no M4).
+// <=3 min = OK; 4-5 = no limite, NAO gire (zona morta: sem ela um canto perto
+// do degrau alternava OK/girar entre console, cards e Reler); >=6 = girar.
+function nivelVeredito(raw){
+  const [v, m] = String(raw).split(":").map(Number);
+  const t = v * 60 + m;
+  return t <= 3 ? "ok" : t <= 5 ? "limite" : "girar";
+}
+// diferenca z_base - z_canto (mm) -> "VV:MM" com a matematica do py: voltas =
+// |diff| / 0.7 (passo do M4, threads_factor do CW-M4). Divergencias so de
+// display: rollover de 60 min ("02:00" em vez de "01:60") e half-up no
+// arredondamento (nos degraus 3,5 e 5,5 o round do py tambem sobe -> mesmo veredito).
+function nivelRawDeDiff(diff){
+  const adj = Math.abs(diff) < 0.001 ? 0 : Math.abs(diff) / 0.7;
+  let volt = Math.trunc(adj), min = Math.round((adj - volt) * 60);
+  if (min === 60) { volt++; min = 0; }
+  return String(volt).padStart(2,"0") + ":" + String(min).padStart(2,"0");
+}
+// NIVEL-REGRA-FIM
+// idade/estado do mapa: esmaece durante a medicao e quando ficou antigo (falha,
+// Z_TILT avulso). nivelEm = hora (relogio do navegador) da medicao mostrada.
+let nivelEm = null, nivelPasses = 0, nivelVelho = null, nivelMedindo = false;   // nivelVelho = {t, msg}
+function nivelInfo(){
+  const velho = !!nivelVelho && (nivelEm == null || nivelEm <= nivelVelho.t);
+  $("nivel-mapa").classList.toggle("velho", nivelMedindo || velho);
+  let s = "";
+  if (nivelEm != null) {
+    const min = Math.floor((Date.now() - nivelEm) / 60000);
+    s = "medido " + (min < 1 ? "agora" : "há " + min + " min") + " · " + nivelPasses + (nivelPasses > 1 ? " passes" : " passe");
+  } else if (nivelPasses) s = nivelPasses + (nivelPasses > 1 ? " passes" : " passe") + " · idade desconhecida";
+  if (velho) s = "⚠ ANTIGO: " + nivelVelho.msg + (s ? " · " + s : "");
+  if (nivelMedindo) s = "medindo… (o mapa é da medição anterior)";
+  $("nivel-idade").textContent = s;
+}
+function nivelMarcaVelho(msg){ nivelVelho = {t: Date.now(), msg}; nivelInfo(); }
+setInterval(nivelInfo, 30000);
+// Guarda de impressao: recusa com impressao em curso OU pausada (pcOn vem do
+// polling) e sem estado (polling falhou -> klipperOk=false). Serve pra tudo que
+// move, desliga motor, extruda, aquece/esfria ou calibra - mesmo sem mover a mesa.
+function semImpressao(){
+  if (pcOn || !klipperOk) {
+    setStatus("Bloqueado", pcOn ? "impressão em curso ou pausada — comando recusado" : "sem estado da impressora — espere reconectar", "err");
+    return false;
+  }
+  return true;
+}
+// Liberados com impressao em curso/pausada (usados DURANTE o print): ajuste fino
+// de Z, gravar offset/variaveis, PA, velocidade, rotation_distance, ler o mesh.
+// Todas as linhas do script precisam casar; o resto passa pela guarda no roda().
+const LIVRE_IMPRIMINDO = /^(SET_GCODE_OFFSET|SAVE_VARIABLE|SET_PRESSURE_ADVANCE|SET_VELOCITY_LIMIT|SET_EXTRUDER_ROTATION_DISTANCE|Z_OFFSET_APPLY_PROBE|BED_MESH_OUTPUT)(\s|$)/;
+const livreImprimindo = cmd => String(cmd).split("\n").map(l => l.trim()).filter(Boolean).every(l => LIVRE_IMPRIMINDO.test(l));
+// Guarda de movimento: guarda de impressao + na 1a acao que move sobre a mesa,
+// confirma que ela esta vazia (so aquecer nao pergunta).
+let mesaVaziaOk = false;
+function podeMover(){
+  if (!semImpressao()) return false;
+  if (!mesaVaziaOk && !confirm("Isto vai mover o bico e a mesa (home, toques do probe).\n\nA mesa está VAZIA (sem peça, folha ou ferramenta)?")) return false;
+  return (mesaVaziaOk = true);
+}
+// erro de rede/timeout: o gcode pode seguir rodando na impressora
+const ehRede = e => /abort/i.test(e.name || "") || e.name === "TypeError" || /timeout|abort/i.test(e.message);
+// ...entao so libera os botoes quando ela ficar ociosa (2 leituras seguidas;
+// Klipper fora de ready conta como ociosa - o comando morreu; teto 20 min)
+async function esperaOciosa(){
+  logLinha("// aguardando a impressora ficar ociosa antes de liberar os botões...");
+  const fim = Date.now() + 20 * 60000;
+  let seguidas = 0;
+  while (seguidas < 2 && Date.now() < fim) {
+    await new Promise(r => setTimeout(r, 2000));
+    try {
+      const info = (await (await fetch(base + "/printer/info")).json()).result;
+      if (info.state !== "ready") { seguidas++; continue; }
+      const q = await rpc("printer.objects.query", {objects:{idle_timeout:["state"]}});
+      seguidas = ((q.status.idle_timeout || {}).state) === "Printing" ? 0 : seguidas + 1;
+    } catch(e){ seguidas = 0; }
+  }
+}
 async function render(){
-  let res;
+  let res, em = null, passes = 1;
   if (medAgg) {
     // Resultados AGREGADOS: cada canto traz a MEDIANA das diferenças por passe
     // (z_base − z_canto no mesmo passe). Reconstrói adjust/sign com a mesma
@@ -1507,26 +1596,29 @@ async function render(){
     // M4, threads_factor do CW-M4), sign=CW quando o canto está abaixo da
     // base (precisa SUBIR). Divergências deliberadas do py: rollover de 60min
     // ("02:00" em vez de "01:60") e half-up no arredondamento — só display,
-    // a decisão do card (tot<=3) não muda.
+    // o veredito (nivelVeredito) não muda. Conta em nivelRawDeDiff.
     res = {};
     for (const k of CANTOS) {
       const a = medAgg[k];
       if (!a) continue;
       if (k === medAgg.base) { res[k] = {sign:"CW", adjust_raw:"00:00", is_base:true}; continue; }
-      const adj = Math.abs(a.diff) < 0.001 ? 0 : Math.abs(a.diff) / 0.7;
-      let volt = Math.trunc(adj), min = Math.round((adj - volt) * 60);
-      if (min === 60) { volt++; min = 0; }
       res[k] = {delta: Math.abs(a.diff), sign: a.diff >= 0 ? "CW" : "CCW",
-                adjust_raw: String(volt).padStart(2,"0") + ":" + String(min).padStart(2,"0"),
-                is_base:false, spread:a.spread};
+                adjust_raw: nivelRawDeDiff(a.diff), is_base:false, spread:a.spread};
     }
+    em = medAgg.em; passes = medAgg.n;
   } else {
     const q = await rpc("printer.objects.query", {objects:{screws_tilt_adjust:null}});
     const s = q.status.screws_tilt_adjust;
     if (!s || s.error) return;
     res = s.results || {};
+    // measured_at (py) e eventtime (resposta) sao o MESMO relogio do reactor do
+    // Klipper; py antigo nao manda o campo -> idade desconhecida
+    if (typeof s.measured_at === "number" && typeof q.eventtime === "number")
+      em = Date.now() - Math.max(0, q.eventtime - s.measured_at) * 1000;
   }
   if (!Object.keys(res).length) return;
+  nivelEm = em; nivelPasses = passes; nivelInfo();
+  let girar = 0, total = 0;
   let zbase = 0;
   for (const k in res) if (res[k].is_base && typeof res[k].z === "number") zbase = res[k].z;
   // variação da diferença entre passes: >0,03 = instável (mesmo limiar do
@@ -1542,8 +1634,12 @@ async function render(){
     if (d.is_base) { el.className = "canto base"; el.innerHTML = h3 + '<div class="acao">🔵 BASE</div><div class="det">Referência — não mexer' + rep(d) + '</div>'; continue; }
     const [v,m] = (d.adjust_raw || d.adjust).split(":").map(Number);
     const tot = v*60 + m;
+    const ver = nivelVeredito(d.adjust_raw || d.adjust);
+    total++;
     const delta = (d.delta != null ? d.delta : Math.abs(d.z - zbase)).toFixed(3);
-    if (tot <= 3) { el.className = "canto ok"; el.innerHTML = h3 + '<div class="acao">✓ OK</div><div class="det">Desvio ' + delta + 'mm' + rep(d) + '</div>'; continue; }
+    if (ver === "ok") { el.className = "canto ok"; el.innerHTML = h3 + '<div class="acao">✓ OK</div><div class="det">Desvio ' + delta + 'mm' + rep(d) + '</div>'; continue; }
+    if (ver === "limite") { el.className = "canto ok"; el.innerHTML = h3 + '<div class="acao">≈ NO LIMITE</div><div class="det">Desvio ' + delta + 'mm — não gire' + rep(d) + '</div>'; continue; }
+    girar++;
     // A instrucao INEQUIVOCA vem da MEDICAO do probe, nao de sentido nenhum:
     //   sign=CW  => canto probado ABAIXO da base => precisa SUBIR
     //   sign=CCW => canto probado ACIMA  da base => precisa DESCER
@@ -1568,6 +1664,8 @@ async function render(){
       '<div class="qtd">' + graus(d.adjust_raw || d.adjust) + '</div>' +
       '<div class="det">Canto ' + (sobe ? "BAIXO" : "ALTO") + " " + delta + "mm · gire " + (horario ? "horário" : "anti-horário") + " (se piorar, inverta)" + rep(d) + '</div>' + '</div></div>';
   }
+  // etiqueta do acordeao: MESMO dado e MESMA regra dos cards
+  tag("tag-nivel", girar ? girar + "/" + total + " a ajustar" : "todos OK", girar === 0);
 }
 
 // ---------- Botoes ----------
@@ -2002,10 +2100,14 @@ $("fb-ed-ok").onclick = async () => {
 };
 $("fb-reload").onclick = () => { if (!ocupado) { fbSpoolman().then(fbAtualiza); spRender(); } };
 // ---------- Ferramentas do CFS ----------
-// guarda: nenhuma acao que mexe no hardware roda durante impressao
+// guarda: nenhuma acao que mexe no hardware roda durante impressao em curso OU
+// pausada; sem leitura do estado tambem recusa (antes deixava passar).
 async function fbNaoImprimindo(){
   try { const q = await rpc("printer.objects.query", {objects:{print_stats:["state"]}});
-    return (((q.status.print_stats || {}).state) || "") !== "printing"; } catch(e){ return true; }
+    const s = ((q.status.print_stats || {}).state) || "";
+    if (s !== "printing" && s !== "paused") return true; } catch(e){}
+  setStatus("Bloqueado", "impressão em curso/pausada ou sem leitura do estado — recusado", "err");
+  return false;
 }
 // Reler RFID de TODOS os slots presentes (via 9999, seguro — nao move hardware)
 $("fb-rfid-all").onclick = async () => {
@@ -2339,6 +2441,7 @@ async function dxcSalvar(pares, msg){
   for (const [k, el] of pares) {
     if (!/^-?\d+(\.\d+)?$/.test(String(el.value).trim())) { logLinha("!! valor inválido em " + k); return; }
   }
+  if (!(await fbNaoImprimindo())) { logLinha("!! DXC2: impressão em andamento — abortado"); return; }   // reinicia o firmware
   if (!confirm("Salvar no box.cfg (com backup) e REINICIAR o firmware?")) return;
   trava(true);
   try {
@@ -2486,7 +2589,7 @@ $("wiz-body").addEventListener("click", async ev => {
   const b = ev.target.closest("button[data-wiz-act]"); if (!b || ocupado) return;
   const act = b.dataset.wizAct;
   // acoes que mexem no hardware exigem impressora parada
-  const precisaParada = ["cutcal","load","quit","vload","verify","vunload"].includes(act);
+  const precisaParada = ["activate","cutcal","load","quit","vload","verify","vunload"].includes(act);
   if (precisaParada && !(await fbNaoImprimindo())) { logLinha("!! rotina: impressão em andamento — abortado"); return; }
   if (act === "activate") {
     if (!confirm("ATIVAR o perfil DXC2? Edita o box.cfg (com backup) e REINICIA o firmware.")) return;
@@ -2754,7 +2857,9 @@ function difsDoPasse(p){
   return d;
 }
 async function medirRobusto(opts){
-  const o = Object.assign({bed:60, noz:140, tilt1:1, rotulo:"Medição"}, opts || {});
+  // retorna true/false: em falha o chamador (wizard) NAO avanca com a medicao antiga
+  const o = Object.assign({bed:60, noz:140, tilt1:1, rotulo:"Medição", g28:false}, opts || {});
+  if (!semImpressao()) return false;   // wizard: cada medicao re-confere (o print pode ter comecado)
   // toques por ponto: 3 (mediana) na 1a medicao (referencia precisa) e 1 nas
   // re-medicoes (o loop de ajuste que se repete) -> MUITO mais rapido no
   // vai-e-volta. O multi-passe (2-3 rodadas com mediana das difs) ja garante a
@@ -2763,8 +2868,12 @@ async function medirRobusto(opts){
   const anterior = medAgg;
   medAgg = null;
   const passes = [];
-  trava(true);
+  let ok = false, rede = false;
+  trava(true); nivelMedindo = true; nivelInfo();
   try {
+    // g28: a mesa se moveu (aperta/solta do wizard) desde o home -> re-homeia
+    // ANTES do Z_TILT do passe 1, como o perfRef faz
+    if (o.g28) { setStatus(o.rotulo + " — home", "re-home antes de alinhar os fusos (a mesa se moveu)", "busy"); await gcode("G28", 8); }
     setStatus(o.rotulo + " — passe 1", "aquece bico " + o.noz + "°C" + (o.bed>0 ? " + mesa " + o.bed + "°C" : "") + (o.tilt1 ? ", alinha fusos" : "") + " e mede", "busy");
     await gcode("NIVELA_PARAFUSOS BED_TEMP=" + o.bed + " NOZ_TEMP=" + o.noz + " TILT=" + (o.tilt1 ? 1 : 0) + " SAMPLES=" + amostras, 18);
     passes.push(await lerResults());
@@ -2786,30 +2895,44 @@ async function medirRobusto(opts){
       if (!ds.length) continue;
       agg[k] = { diff: mediana(ds), spread: Math.max(...ds) - Math.min(...ds) };
     }
-    medAgg = agg;
+    agg.em = Date.now();
+    medAgg = agg; nivelVelho = null; nivelMedindo = false;
     setStatus(o.rotulo + " concluída (" + vs.length + " passes)", "gire conforme os cards; depois Re-medir (1 passe)", "on");
     await render();
+    ok = true;
   } catch(e){
     medAgg = anterior;   // falha não destrói o agregado anterior
-    const to = /abort/i.test(e.name || "") || /timeout|abort/i.test(e.message);
+    const to = ehRede(e);
+    rede = to;
     setStatus("FALHOU: " + o.rotulo.toLowerCase(), e.message + (to ? " — o comando pode AINDA estar rodando na impressora; espere ficar ociosa antes de repetir" : ""), "err");
     logLinha("!! " + e.message);
+    nivelMedindo = false; nivelMarcaVelho("a última medição falhou");
   }
-  finally { trava(false); }
+  finally { if (rede) await esperaOciosa(); nivelMedindo = false; nivelInfo(); trava(false); }
+  return ok;
 }
 async function medirRapido(){
-  trava(true);
+  if (!semImpressao()) return;
+  let ok = false, rede = false;
+  trava(true); nivelMedindo = true; nivelInfo();
   try {
     setStatus("Re-medição rápida", "1 passe · 1 toque, sem z_tilt — mesma referência da anterior", "busy");
     await gcode("NIVELA_PARAFUSOS BED_TEMP=0 NOZ_TEMP=140 TILT=0 SAMPLES=1", 8);
     medAgg = null;   // só invalida o agregado DEPOIS do sucesso
+    nivelVelho = null; nivelMedindo = false;
     setStatus("Re-medição concluída", "compare com a anterior", "on");
     await render();
-  } catch(e){ setStatus("FALHOU: re-medição", e.message + " — se foi timeout, o comando pode ainda estar rodando na impressora", "err"); logLinha("!! " + e.message); }
-  finally { trava(false); }
+    ok = true;
+  } catch(e){
+    rede = ehRede(e);
+    setStatus("FALHOU: re-medição", e.message + " — se foi timeout, o comando pode ainda estar rodando na impressora", "err"); logLinha("!! " + e.message);
+    nivelMedindo = false; nivelMarcaVelho("a última re-medição falhou");
+  }
+  finally { if (rede) await esperaOciosa(); nivelMedindo = false; nivelInfo(); trava(false); }
+  return ok;
 }
-$("medir").onclick = () => { if (!ocupado) medirRobusto(); };
-$("frio").onclick  = () => { if (!ocupado) medirRapido(); };
+$("medir").onclick = () => { if (!ocupado && podeMover()) medirRobusto(); };
+$("frio").onclick  = () => { if (!ocupado && podeMover()) medirRapido(); };
 // Reler = buscar do printer AGORA (descarta o agregado em cache — senão
 // "reler" renderizaria dados velhos depois de uma medição externa/console)
 $("reler").onclick = () => { medAgg = null; render().catch(e => logLinha("!! " + e.message)); };
@@ -2844,7 +2967,8 @@ function perfNum(){
   const n = Math.round(perfVoltas), bed = +$("perf-bed").value, noz = +$("perf-noz").value;
   // teto além do piso: um valor absurdo digitado (ex. 900) só faria o firmware
   // rejeitar por max_temp e o wizard abortar com mensagem confusa
-  return {n: n>=2 && n<=8 ? n : 4, bed: Math.min(bed>=0 ? bed : 60, 120), noz: Math.min(noz>=0 ? noz : 140, 260)};
+  // bico com teto 180 (padrao 140): medir e marcar a folha nao pedem mais que isso
+  return {n: n>=2 && n<=8 ? n : 4, bed: Math.min(bed>=0 ? bed : 60, 120), noz: Math.min(noz>=0 ? noz : 140, 180)};
 }
 async function perfHomedZ(){
   const q = await rpc("printer.objects.query", {objects:{toolhead:["homed_axes"]}});
@@ -2877,7 +3001,8 @@ function perfLinhasMMv(){
   return s;
 }
 // avalia o estado dos 4 cantos a partir do agregado (medAgg) — MESMA matematica
-// dos cards do render(): OK quando o ajuste <= 3 clock-min (~18°, ~0,035mm).
+// e MESMA regra dos cards do render() (nivelRawDeDiff + nivelVeredito): OK
+// ate 3 clock-min (~18°); 4-5 = no limite, nao gire (conta como nivelado).
 // Retorna {todosOk, cantos:[{k,nome,ok,base,sobe,txt,delta}]} ou null sem medicao.
 function perfAvalia(){
   if (!medAgg) return null;
@@ -2888,15 +3013,12 @@ function perfAvalia(){
     if (!a){ todosOk = false; cantos.push({k, nome:PERF_NOMES[k], ok:false, txt:"(sem leitura)"}); continue; }
     if (k === medAgg.base){ cantos.push({k, nome:PERF_NOMES[k], ok:true, base:true, txt:"BASE (referencia — nao mexer)"}); continue; }
     const diff = Math.abs(a.diff);
-    const adj = diff < 0.001 ? 0 : diff / 0.7;
-    let volt = Math.trunc(adj), min = Math.round((adj - volt) * 60);
-    if (min === 60){ volt++; min = 0; }
-    const tot = volt * 60 + min;
-    const ok = tot <= 3;
+    const raw = nivelRawDeDiff(a.diff), ver = nivelVeredito(raw);
+    const ok = ver !== "girar";
     const sobe = a.diff >= 0;   // diff = z_base - z_canto: >0 = canto abaixo = SUBIR
-    const g = graus(String(volt).padStart(2,"0") + ":" + String(min).padStart(2,"0"));
-    const txt = ok ? "✓ OK (desvio " + diff.toFixed(3) + "mm)"
-                   : (sobe ? "SUBIR" : "DESCER") + " " + g + " · gire " + (sobe ? "horario" : "anti-horario");
+    const txt = ver === "ok" ? "✓ OK (desvio " + diff.toFixed(3) + "mm)"
+              : ver === "limite" ? "≈ no limite, nao gire (desvio " + diff.toFixed(3) + "mm)"
+              : (sobe ? "SUBIR" : "DESCER") + " " + graus(raw) + " · gire " + (sobe ? "horario" : "anti-horario");
     if (!ok) todosOk = false;
     cantos.push({k, nome:PERF_NOMES[k], ok, sobe, txt, delta:diff});
   }
@@ -2909,11 +3031,14 @@ function perfResumoHTML(av){
 }
 // mede os 4 cantos (1a com TILT=1 alinha os fusos; re-medicoes com TILT=0 mantem
 // a referencia), desenha os cards (render) e avalia. Reusa o medirRobusto.
-async function perfMede(rotulo, tilt1){
+let perfFalha = null;   // args do perfMede que falhou (botao "Medir de novo")
+async function perfMede(rotulo, tilt1, g28){
   const cfg = perfNum();
   perfEstado = "medir"; perfRender();
-  await medirRobusto({bed: tilt1 ? cfg.bed : 0, noz: cfg.noz, tilt1: tilt1 ? 1 : 0, rotulo});
-  perfEstado = "ajusta"; perfRender();
+  const ok = await medirRobusto({bed: tilt1 ? cfg.bed : 0, noz: cfg.noz, tilt1: tilt1 ? 1 : 0, rotulo, g28: !!g28});
+  // falha: medAgg voltou ao anterior -> nao avancar como se fosse medicao nova
+  perfFalha = ok ? null : [rotulo, tilt1, g28];
+  perfEstado = ok ? "ajusta" : "falhou"; perfRender();
 }
 function perfRender(){
   const cfg = perfNum();
@@ -2921,10 +3046,15 @@ function perfRender(){
   $("perf-prog").innerHTML = "";
   $("perf-acoes").innerHTML = "";
   if (perfEstado === "intro") {
-    $("perf-dica").innerHTML = "<b>Nivelamento do zero (partida mecanica).</b> Aperta os 4 parafusos ate o fim, solta N voltas iguais (posicao de trabalho), ai o probe mede os 4 cantos e te diz <b>quanto girar cada knob</b> ate a mesa ficar plana. Aquece o bico (" + cfg.noz + "°C — e o sensor)" + (cfg.bed>0 ? " + mesa " + cfg.bed + "°C" : "") + ". <i>Chave/allen a mao.</i>";
-    perfBtn('<i data-ic="flame"></i> Comecar (aperta → solta → nivela)', "principal proximo").onclick = () => perfComeca("nivela");
-    perfBtn('<i data-ic="ruler"></i> So nivelar (pular aperta/solta)', "ghost").onclick = () => perfComeca("direto");
+    $("perf-dica").innerHTML = "<b>Nivelar a mesa pelo probe.</b> Mede os 4 cantos e te diz <b>quanto girar cada knob</b> ate a mesa ficar plana. Aquece o bico (" + cfg.noz + "°C — e o sensor)" + (cfg.bed>0 ? " + mesa " + cfg.bed + "°C" : "") + ". <i>Chave/allen a mao.</i>";
+    perfBtn('<i data-ic="ruler"></i> Nivelar (recomendado)', "principal proximo").onclick = () => perfComeca("direto");
+    perfBtn('<i data-ic="flame"></i> Partida do zero (aperta → solta)', "ghost").onclick = () => perfComeca("nivela");
     perfBtn('<i data-ic="wrench"></i> Testar fuga da porca', "ghost").onclick = () => perfComeca("fuga");
+    perfBtn("Fechar", "ghost").onclick = () => perfFecha();
+    $("perf-prog").innerHTML = "⚠ <b>Partida do zero</b> e <b>fuga da porca</b> desfazem o nivelamento atual (apertam e soltam os 4 parafusos) — so com a mesa muito torta ou porca suspeita.";
+  } else if (perfEstado === "falhou") {
+    $("perf-dica").innerHTML = "<b>A medicao falhou</b> — veja o erro no status/console. Os cards mostram a medicao <b>anterior</b> (esmaecida).";
+    perfBtn('<i data-ic="ruler"></i> Medir de novo', "principal proximo").onclick = () => perfMede.apply(null, perfFalha || ["Nivelamento", true]);
     perfBtn("Fechar", "ghost").onclick = () => perfFecha();
   } else if (perfEstado === "medir") {
     $("perf-dica").innerHTML = "<b>Medindo os 4 cantos…</b> acompanhe no status/console. <b>Nao mexa nos parafusos</b> agora.";
@@ -2935,12 +3065,22 @@ function perfRender(){
       perfBtn('<i data-ic="ruler"></i> Medir de novo', "principal proximo").onclick = () => perfMede("Nivelamento", true);
       perfBtn("Fechar", "ghost").onclick = () => perfFecha();
     } else if (av.todosOk) {
-      $("perf-dica").innerHTML = "<b>✓ Mesa nivelada!</b> Os 4 cantos dentro da tolerancia (≤ 18°). Opcional: confira no papel pra o toque fino.";
+      $("perf-dica").innerHTML = "<b>✓ Mesa nivelada!</b> Os 4 cantos dentro da tolerancia (≤ 18°; ate 30° no limite). Opcional: confira no papel pra o toque fino.";
       $("perf-prog").innerHTML = perfResumoHTML(av);
-      perfBtn('<i data-ic="check"></i> Concluir', "principal proximo").onclick = () => { perfEstado = "feito"; perfRender(); };
+      // final do wizard: desliga os aquecedores (o NIVELA deixa ligados entre medicoes) e afasta o bico
+      perfBtn('<i data-ic="check"></i> Concluir e desligar', "principal proximo").onclick = async () => {
+        if (ocupado || !semImpressao()) return;
+        trava(true);
+        try {
+          await gcode("TURN_OFF_HEATERS\nG90\nG1 Z30 F600", 2);
+          setStatus("Nivelamento concluído", "aquecedores desligados", "on");
+          perfEstado = "feito"; perfRender();
+        } catch(e){ setStatus("FALHOU: concluir", e.message, "err"); logLinha("!! " + e.message); }
+        finally { trava(false); }
+      };
       perfBtn('<i data-ic="ruler"></i> Medir de novo', "ghost").onclick = () => perfMede("Confirmacao", false);
     } else {
-      $("perf-dica").innerHTML = "<b>Gire os knobs conforme abaixo</b> (os cards logo abaixo do wizard mostram o mostrador), depois <b>re-meça</b>. Repita ate todos ✓. <i>Se um canto piorar depois de girar, inverta o sentido.</i>";
+      $("perf-dica").innerHTML = "<b>Gire os knobs conforme abaixo</b> (os cards acima do wizard mostram o mostrador), depois <b>re-meça</b>. Repita ate todos ✓. <i>Se um canto piorar depois de girar, inverta o sentido.</i>";
       $("perf-prog").innerHTML = perfResumoHTML(av);
       perfBtn('<i data-ic="ruler"></i> Ja girei → re-medir', "principal proximo").onclick = () => perfMede("Re-medicao", false);
       perfBtn("Fechar", "ghost").onclick = () => perfFecha();
@@ -2957,7 +3097,7 @@ function perfRender(){
         [2,3,4].map(v => '<option value="' + v + '"' + (v === n ? ' selected' : '') + '>' + v + '</option>').join("") +
         "</select> <b>voltas</b> (anti-horario)</div>Solte cada parafuso <b>exatamente " + n + " voltas</b>. Isso te leva ao meio do curso. Marque cada um.",
       '<i data-ic="ruler"></i> Soltei ' + n + ' → ' + (perfModo === "fuga" ? "medir referencia" : "medir e nivelar"),
-      () => (perfModo === "fuga" ? perfRef() : perfMede("Nivelamento", true)));
+      () => (perfModo === "fuga" ? perfRef() : perfMede("Nivelamento", true, true)));   // g28: a mesa se moveu no aperta/solta
     const selEl = $("perf-nl");
     if (selEl) selEl.onchange = () => { perfVoltas = +selEl.value; perfRender(); };
   } else if (perfEstado === "slip") {
@@ -2991,6 +3131,7 @@ function perfRender(){
   pintaIcones && pintaIcones();
 }
 async function perfComeca(modo){
+  if (!podeMover()) return;
   const cfg = perfNum();
   perfModo = modo || "nivela";
   perfBase = null; perfMMv = {}; perfSlipIdx = 0; perfSlipFase = "aperta"; perfMarcado = new Set();
@@ -3007,8 +3148,11 @@ async function perfComeca(modo){
       trava(false);
       await perfMede("Nivelamento", true);
     } else {
-      // nivela (PADRAO) e fuga partem da referencia mecanica (aperta -> solta).
+      // nivela (partida do zero) e fuga partem da referencia mecanica (aperta -> solta).
       // Apos "soltar", o roteamento decide: nivela mede+nivela; fuga testa a porca.
+      // Apertar tudo SOBE a mesa: tira o bico de perto antes (a medicao anterior
+      // pode ter parado a Z=5 sobre um canto)
+      if ((await perfHomedZ()).indexOf("z") >= 0) await gcode("G90\nG1 Z50 F600", 2);
       perfEstado = "bottom"; perfMarcado = new Set();
       setStatus(perfModo === "fuga" ? "Fuga da porca" : "Nivelamento", "aperte os 4 ate o fim", "on");
       perfRender();
@@ -3036,6 +3180,7 @@ async function perfRef(){
   finally { trava(false); }
 }
 async function perfSlipMede(){
+  if (!semImpressao()) return;
   const cfg = perfNum(), k = PERF_ORDEM[perfSlipIdx];
   trava(true);
   setStatus("Teste " + (perfSlipIdx+1) + "/4", "medindo o " + PERF_NOMES[k] + " (subida)...", "busy");
@@ -3079,10 +3224,7 @@ $("perf").onclick = () => {
 const PAPEL = {z:0.1, sobe:5, fim:15, bed:60, noz:140,
   fb:{screw1:[45,28], screw2:[307,28], screw3:[307,314], screw4:[45,314]},
   dica:{center:"REFERÊNCIA (sem knob) — ajuste o Z fino até a folha deslizar com MARCA LEVE e contínua. Memorize.",
-        screw1:"Gire o KNOB até a folha marcar IGUAL ao Centro — SUBIR = horário · DESCER = anti-horário.",
-        screw2:"Gire o KNOB até a folha marcar IGUAL ao Centro — SUBIR = horário · DESCER = anti-horário.",
-        screw3:"Gire o KNOB até a folha marcar IGUAL ao Centro — SUBIR = horário · DESCER = anti-horário.",
-        screw4:"Gire o KNOB até a folha marcar IGUAL ao Centro — SUBIR = horário · DESCER = anti-horário."}};
+        canto:"Gire o KNOB até a folha marcar IGUAL ao Centro (o bico já está no Z acertado lá) — SUBIR = horário · DESCER = anti-horário."}};
 // progresso persistente: sobrevive a reload/queda da pagina no meio do processo
 const PAPEL_LS = "papelterm:feitos";
 function papelSalva(){ try { localStorage.setItem(PAPEL_LS, JSON.stringify([...papelFeito])); } catch(e){} }
@@ -3116,11 +3258,14 @@ async function papelCoords(){
 const PAPEL_NOME = {center:"Centro", screw1:"Frente Esq.", screw2:"Frente Dir.", screw3:"Tras. Dir.", screw4:"Tras. Esq."};
 const PAPEL_PTS = ["center","screw1","screw2","screw3","screw4"];
 let papelFeito = new Set(), papelAtual = null, papelZlive = null;
+// papelZref: Z acertado no Centro (Marcar OK) - os cantos vao a ESSE Z, senao o
+// ajuste fino do Centro nao valeria pra eles. papelMesaQuente: modo do Iniciar.
+let papelZref = null, papelMesaQuente = true;
 // le folha/temperaturas dos inputs (com fallback pros defaults)
 function papelNum(){
   const z = +$("papel-z").value, bed = +$("papel-bed").value, noz = +$("papel-noz").value;
   // piso 0,02: folha 0 significaria comandar contato metal-PEI em cada ponto
-  return { z: z>=0.02 && z<=0.6 ? z : 0.10, bed: bed>=0 ? bed : 60, noz: noz>=0 ? noz : 140 };
+  return { z: z>=0.02 && z<=0.6 ? z : 0.10, bed: bed>=0 ? bed : 60, noz: noz>=0 ? Math.min(noz, 180) : 140 };
 }
 function papelProg(){
   $("papelprog").textContent = papelFeito.size + "/5 pontos conferidos" + (papelFeito.size>=5 ? " — pode Encerrar ✓" : "");
@@ -3128,25 +3273,30 @@ function papelProg(){
 }
 async function papelVai(k){
   const nome = PAPEL_NOME[k] || k, cfg = papelNum();
+  const zAlvo = (k !== "center" && papelZref != null) ? papelZref : cfg.z;
+  if (!semImpressao()) return;
   papelAtual = k;
-  trava(true); setStatus("Folha: " + nome, "movendo o bico a Z=" + cfg.z + "mm...", "busy");
+  trava(true); setStatus("Folha: " + nome, "movendo o bico a Z=" + zAlvo + "mm...", "busy");
   try {
     await papelZreal();   // guarda: bloqueia se offset/mesh reativaram (restart)
     const c = (await papelCoords())[k];
     // viagem XY entre os pontos na MESMA velocidade da calibracao da malha
     // (bed_mesh speed=600mm/s = F36000). 600 < max_velocity(~800) -> nao clampa.
     // O Z sobe/desce devagar (F300) de proposito: e o toque fino da folha.
-    await gcode("G90\nG21\nG1 Z" + PAPEL.sobe + " F300\nG1 X" + c[0] + " Y" + c[1] + " F36000\nG1 Z" + cfg.z + " F300", 3);
+    await gcode("G90\nG21\nG1 Z" + PAPEL.sobe + " F300\nG1 X" + c[0] + " Y" + c[1] + " F36000\nG1 Z" + zAlvo + " F300", 3);
     document.querySelectorAll("#papelnav [data-papel]").forEach(b => b.classList.toggle("on", b.dataset.papel === k));
-    $("papeldica").innerHTML = "<b>" + nome + ":</b> " + (PAPEL.dica[k]||"");
+    $("papeldica").innerHTML = "<b>" + nome + ":</b> " + (PAPEL.dica[k] || PAPEL.dica.canto);
     $("papelctl").style.display = "";
     setStatus("Papel: " + nome, "sinta a folha; use o ajuste fino e marque ✓ OK", "on");
   } catch(e){ setStatus("FALHOU: papel", e.message, "err"); logLinha("!! " + e.message); }
   finally { trava(false); }
 }
 async function papelPrep(mesaQuente){
+  if (!podeMover()) return;
   trava(true);
   const cfg = papelNum();
+  papelZref = null;   // referencia nova (z_tilt/G28 abaixo): re-acertar o Centro
+  papelMesaQuente = mesaQuente;
   // mantem progresso parcial restaurado (retomada); sessao completa recomeça
   if (papelFeito.size >= PAPEL_PTS.length) papelFeito = new Set();
   papelSalva(); papelProg();
@@ -3201,6 +3351,7 @@ async function papelMoveZ(alvo, rotulo){
   return alvo;
 }
 async function papelNudge(d){
+  if (!semImpressao()) return;
   trava(true);
   try {
     const z = await papelZreal();          // posição fresca, nunca cache
@@ -3209,20 +3360,22 @@ async function papelNudge(d){
   finally { trava(false); }
 }
 // jog da mesa (passos maiores): sobe/desce o bico, mas DESCER nunca passa da
-// folha (piso = cfg.z) pra nao bater o bico na mesa. Sempre absoluto sobre a
+// folha (piso = Z acertado no Centro, ou cfg.z antes dele) pra nao bater o bico na mesa. Sempre absoluto sobre a
 // posicao LIDA na hora (papelZreal) -> piso vale mesmo com cliques repetidos
 // e sem corrida com o poll.
 async function papelJog(d){
+  if (!semImpressao()) return;
   trava(true);
   try {
     const cfg = papelNum();
+    const piso = papelZref != null ? papelZref : cfg.z;
     const z = await papelZreal();
     let alvo = z + d;
-    if (alvo < cfg.z) alvo = cfg.z;   // piso: nunca desce abaixo da folha
+    if (alvo < piso) alvo = piso;   // piso: nunca desce abaixo da folha
     await gcode("G90\nG21\nG1 Z" + alvo.toFixed(3) + " F300", 2);
     papelZlive = alvo;
     const pzl = $("papel-zlive"); if (pzl) pzl.textContent = alvo.toFixed(3);
-    const bateu = (d < 0 && alvo === cfg.z);
+    const bateu = (d < 0 && alvo === piso);
     setStatus("Folha: " + (PAPEL_NOME[papelAtual]||""),
       "mesa em Z=" + alvo.toFixed(2) + "mm" + (bateu ? " (piso da folha)" : ""), "on");
   } catch(e){ setStatus("FALHOU: mover mesa", e.message, "err"); logLinha("!! " + e.message); }
@@ -3255,6 +3408,7 @@ $("papelnav").addEventListener("click", ev => {
 });
 $("papelok").onclick = () => {
   if (!papelAtual || ocupado) return;
+  if (papelAtual === "center" && papelZlive != null) papelZref = +papelZlive.toFixed(3);   // Z da marca leve no Centro
   papelFeito.add(papelAtual); papelSalva(); papelProg();
   const prox = PAPEL_PTS.find(p => !papelFeito.has(p));   // avanca pro proximo
   if (prox) papelVai(prox);
@@ -3266,13 +3420,14 @@ $("papelval").onclick = () => {
   // TILT=0 no 1º passe: NAO re-roda z_tilt, senao a referencia que o usuario
   // acabou de nivelar mudaria; temps = as da sessao da folha (validar a 60°C
   // uma mesa nivelada a 100°C mediria expansao termica, nao parafuso).
-  if (ocupado) return;
+  if (ocupado || !podeMover()) return;
   if (!confirm("TIRE A FOLHA da mesa antes de validar — o probe mediria em cima dela (0,10mm falsos) e o bico quente pode marcar/colar a folha.\n\nFolha removida?")) return;
   const cfg = papelNum();
-  medirRobusto({bed: cfg.bed, noz: cfg.noz, tilt1: 0, rotulo: "Validação"});
+  // mesa fria no Iniciar -> valida fria tambem (mesma condicao do ajuste)
+  medirRobusto({bed: papelMesaQuente ? cfg.bed : 0, noz: cfg.noz, tilt1: 0, rotulo: "Validação"});
 };
 $("papelsobe").onclick = async () => {
-  if (ocupado) return;
+  if (ocupado || !semImpressao()) return;
   trava(true);
   try {
     // absoluto via posicao lida (o relativo antigo deixava o Z ao vivo
@@ -3286,10 +3441,12 @@ $("papelsobe").onclick = async () => {
   finally { trava(false); }
 };
 $("papelfim").onclick = async () => {
+  if (!semImpressao()) return;
   trava(true);
   try {
-    // DnG A_5_END_COMPLETE: sobe, refaz o home e desliga os aquecedores
-    await gcode("G90\nG21\nG1 Z" + PAPEL.fim + " F300\nG28\nTURN_OFF_HEATERS", 8);
+    // DnG A_5_END_COMPLETE: sobe, refaz o home e desliga os aquecedores.
+    // TURN_OFF_HEATERS PRIMEIRO: se o G28 falhar, os aquecedores nao ficam ligados
+    await gcode("TURN_OFF_HEATERS\nG90\nG21\nG1 Z" + PAPEL.fim + " F300\nG28", 8);
     $("papelnav").style.display = "none";
     $("papelini").style.display = "";
     $("papelctl").style.display = "none";
@@ -3311,8 +3468,8 @@ async function resetaMotores(){
   catch(e){ logLinha("!! FIRMWARE_RESTART falhou: desligue na chave antes de fazer home"); }
 }
 $("salvar").onclick = () => { $("salvar").style.display = "none"; roda("SAVE_CONFIG", "Salvando config (Klipper reinicia)", 3, resetaMotores); };
-$("mesh").onclick = () => roda("MESH_IF_NEEDED BED_TEMP=60 CHAMBER_TEMP=0", "Mesh completo 60°C", 25);
-$("home").onclick = () => roda("G28", "Homing XYZ", 6);
+$("mesh").onclick = () => podeMover() && roda("MESH_IF_NEEDED BED_TEMP=60 CHAMBER_TEMP=0", "Mesh completo 60°C", 25);
+$("home").onclick = () => podeMover() && roda("G28", "Homing XYZ", 6);
 $("off").onclick = () => roda("TURN_OFF_HEATERS", "Desligando aquecedores", 1);
 
 async function ligaCamera(){
@@ -3395,19 +3552,8 @@ async function leCalib(){
     // Mesh
     desenhaMesh(s.bed_mesh);
 
-    // Nivelamento: quantos cantos OK
-    const st = s.screws_tilt_adjust;
-    if (st && st.results && Object.keys(st.results).length) {
-      let ruins = 0, tot = 0;
-      for (const k in st.results) {
-        const d = st.results[k];
-        if (d.is_base) continue;
-        tot++;
-        const [v,m] = (d.adjust_raw || d.adjust).split(":").map(Number);
-        if (v*60 + m > 3) ruins++;
-      }
-      tag("tag-nivel", ruins ? ruins + "/" + tot + " a ajustar" : "todos OK", ruins === 0);
-    }
+    // Nivelamento: a etiqueta tag-nivel sai do render() (mesmo dado dos cards,
+    // inclusive o agregado multi-passe) - aqui ela contava so o ultimo passe
   } catch(e) { /* silencioso */ }
 }
 
@@ -3735,9 +3881,15 @@ document.querySelectorAll("details.acc").forEach(d => d.addEventListener("toggle
 
 // ---------- Handlers das calibracoes ----------
 // nivelamento
-$("ztilt").onclick = () => roda("Z_TILT_ADJUST", "Alinhando os fusos Z", 15, () => { leCalib(); $("salvar").style.display = ""; });
+// Z_TILT nao grava nada (sem SAVE_CONFIG/reinicio), mas troca a referencia:
+// os cards dos parafusos ficam ANTIGOS (marcado antes: mesmo se falhar no meio)
+$("ztilt").onclick = () => {
+  if (ocupado || !podeMover()) return;
+  nivelMarcaVelho("fusos re-alinhados (Z_TILT) depois desta medição — meça de novo");
+  roda("Z_TILT_ADJUST", "Alinhando os fusos Z", 15, () => leCalib());
+};
 // mesh
-$("meshcal").onclick  = () => roda("BED_MESH_CALIBRATE", "Criando mesh da mesa toda", 25, () => { leCalib(); $("salvar").style.display = ""; });
+$("meshcal").onclick  = () => podeMover() && roda("BED_MESH_CALIBRATE", "Criando mesh da mesa toda", 25, () => { leCalib(); $("salvar").style.display = ""; });
 $("meshout").onclick  = () => roda("BED_MESH_OUTPUT", "Lendo valores do mesh", 2);
 $("meshclear").onclick= () => roda("BED_MESH_CLEAR", "Limpando o mesh ativo", 2, () => leCalib());
 // probe / z-offset
@@ -3759,7 +3911,7 @@ $("zapply").onclick = () => {
   if (combos.length && !confirm("ATENCAO: voce tem " + combos.length + " offset(s) salvos por placa+material (" + combos.map(zcNome).join(", ") + ").\n\nGravar no probe TAMBEM faria o START_PRINT aplicar a mesma correcao EM DOBRO nessas combinacoes. Recomendado: use um metodo OU o outro (Limpar os salvos antes, ou cancelar aqui).\n\nGravar no probe mesmo assim?")) return;
   roda("Z_OFFSET_APPLY_PROBE", "Gravando o offset no probe", 3, () => { leCalib(); $("salvar").style.display = ""; });
 };
-$("probeacc").onclick = () => roda("PROBE_ACCURACY", "Testando repetibilidade do probe", 8);
+$("probeacc").onclick = () => podeMover() && roda("PROBE_ACCURACY", "Testando repetibilidade do probe", 8);
 // le AGORA o offset aplicado (gcode_move.homing_origin) + o z_offset salvo no
 // probe (configfile) - sem esperar o poll de 8s. Mostra os dois pra nao confundir
 // "offset ao vivo" com "gravado no probe".
@@ -4180,9 +4332,9 @@ $("pidbico").onclick    = () => roda("PID_CALIBRATE HEATER=extruder TARGET=220",
 $("pidbico260").onclick = () => roda("PID_CALIBRATE HEATER=extruder TARGET=260", "PID do bico @260C", 30, () => $("salvar").style.display = "");
 $("pidcamara").onclick  = () => roda("PID_CALIBRATE HEATER=chamber_heater TARGET=50", "PID da camara @50C", 35, () => $("salvar").style.display = "");
 // input shaper
-$("shapercal").onclick = () => roda("SHAPER_CALIBRATE", "Calibrando input shaper (X e Y)", 20, () => { leCalib(); resLista(); $("salvar").style.display = ""; });
-$("resx").onclick = () => roda("TEST_RESONANCES AXIS=X", "Teste de ressonancia no eixo X", 15, () => { resLista(); $("salvar").style.display = ""; });
-$("resy").onclick = () => roda("TEST_RESONANCES AXIS=Y", "Teste de ressonancia no eixo Y", 15, () => { resLista(); $("salvar").style.display = ""; });
+$("shapercal").onclick = () => podeMover() && roda("SHAPER_CALIBRATE", "Calibrando input shaper (X e Y)", 20, () => { leCalib(); resLista(); $("salvar").style.display = ""; });
+$("resx").onclick = () => podeMover() && roda("TEST_RESONANCES AXIS=X", "Teste de ressonancia no eixo X", 15, () => { resLista(); $("salvar").style.display = ""; });
+$("resy").onclick = () => podeMover() && roda("TEST_RESONANCES AXIS=Y", "Teste de ressonancia no eixo Y", 15, () => { resLista(); $("salvar").style.display = ""; });
 $("accq").onclick = () => roda("ACCELEROMETER_QUERY", "Consultando o acelerometro LIS2DW", 3);
 $("axnoise").onclick = () => roda("MEASURE_AXES_NOISE", "Medindo o ruido de base dos eixos", 5);
 // pressure advance
@@ -4265,7 +4417,7 @@ async function paLinha(){
   } catch(e){ setStatus("FALHOU: teste de PA", e.message, "err"); logLinha("!! " + e.message); }
   finally { trava(false); }
 }
-$("palprint").onclick = () => { if (!ocupado) paLinha(); };
+$("palprint").onclick = () => { if (!ocupado && podeMover()) paLinha(); };
 
 // ---------- PA MEDIDO pela celula de carga do bico (sem imprimir peca) ----------
 // O READ_PRES de fabrica devolve no console a forca no bico (3840 amostras = 3 s).
@@ -4747,18 +4899,20 @@ document.querySelectorAll("[data-jog]").forEach(b => b.onclick = () => {
   const [eixo, dir] = b.dataset.jog.split(",");
   const dist = (+dir * jogStep).toFixed(1);
   const f = eixo === "Z" ? 600 : 6000;
+  if (!podeMover()) return;
   gcode("G91\nG1 " + eixo + dist + " F" + f + "\nG90", 2)
     .catch(e => logLinha("!! jog " + eixo + dist + ": " + e.message));
 });
-$("jhome").onclick  = () => roda("G28 X Y", "Homing XY", 5);
-$("jhomez").onclick = () => roda("G28 Z", "Homing Z", 5);
-$("jhomeall").onclick = () => roda("G28", "Homing XYZ", 6);
-$("motoroff").onclick = () => gcode("M84", 1)
+$("jhome").onclick  = () => podeMover() && roda("G28 X Y", "Homing XY", 5);
+$("jhomez").onclick = () => podeMover() && roda("G28 Z", "Homing Z", 5);
+$("jhomeall").onclick = () => podeMover() && roda("G28", "Homing XYZ", 6);
+$("motoroff").onclick = () => semImpressao() && gcode("M84", 1)
   .then(() => logLinha("// motores desligados (M84)"))
   .catch(e => logLinha("!! " + e.message));
 
 // ---------- Aquecimento (alvos e presets) ----------
 function aquece(heater, t){
+  if (!semImpressao()) return;
   gcode("SET_HEATER_TEMPERATURE HEATER=" + heater + " TARGET=" + t, 1)
     .then(() => logLinha("// " + heater + " -> " + t + "°C"))
     .catch(e => logLinha("!! " + e.message));
