@@ -1434,7 +1434,7 @@ async function roda(cmd, fazendo, minutos, aposOk){
       await gcode(cmd, minutos);
     }
     setStatus("Concluído: " + fazendo, "pronta para o próximo passo", "on");
-    if (aposOk) aposOk();
+    if (aposOk) await aposOk();   // botoes seguem travados ate terminar (reset pos-SAVE_CONFIG)
   } catch (e) {
     setStatus("FALHOU: " + fazendo, e.message + (/key22|trigger/i.test(e.message) ? " → reinicie na chave" : ""), "err");
     logLinha("!! " + e.message);
@@ -1898,7 +1898,7 @@ $("fb-grid").addEventListener("click", async ev => {
     // sub-passos e o BOX_EXTRUDE_MATERIAL derruba o Klipper (key60). O macro T<n>
     // (dxc2.cfg -> CODEX_CFS_SELECT) passa o TNN e funciona. T0=T1A ... T3=T1D, T4=T2A ...
     const n = (parseInt(tnn[1], 10) - 1) * 4 + "ABCD".indexOf(tnn[2]);
-    if (!(n >= 0 && n <= 15)) { logLinha("!! LOAD: slot inválido " + tnn); return; }
+    if (!(n >= 0 && n <= 7)) { logLinha("!! LOAD: slot inválido " + tnn); return; }
     if (!(await fbNaoImprimindo())) { logLinha("!! impressão em andamento — abortado"); return; }
     if (!confirm("Carregar o " + tnn + " (T" + n + ")? Aquece o bico, corta, purga na calha e move o cabeçote.")) return;
     const pre = await prefixoHome();
@@ -2328,8 +2328,10 @@ $("dxc-tools").addEventListener("click", async ev => {
   const cmd = b.dataset.dxcTool; if (!cmd) return;
   if (!(await fbNaoImprimindo())) { logLinha("!! impressão em andamento — abortado"); return; }
   if (!confirm("Rodar " + cmd + "? Move o hardware do DXC2/CFS.")) return;
-  roda(cmd, "DXC2: " + cmd, 12, () => dxcAtualiza());
+  roda(cmd === "DXC2_END_UNLOAD" ? DXC_UNLOAD : cmd, "DXC2: " + cmd, 12, () => dxcAtualiza());
 });
+// zera o contador de tentativas: sem isso o macro recusa depois de 2 usos
+const DXC_UNLOAD = "SET_GCODE_VARIABLE MACRO=DXC2_END_UNLOAD VARIABLE=attempts VALUE=0\nDXC2_END_UNLOAD";
 dxcAtualiza();
 setInterval(dxcAtualiza, 30000);
 
@@ -2484,8 +2486,7 @@ $("wiz-body").addEventListener("click", async ev => {
     dxcSalvar([["buffer_empty_len", $("wiz-buf")]], "Salvando buffer_empty_len");
   } else if (act === "quit") {
     if (!confirm("Descarregar (DXC2_END_UNLOAD)? Corta, recua e confere o sensor.")) return;
-    // zera o contador de tentativas: sem isso o macro recusa depois de 2 usos
-    roda("SET_GCODE_VARIABLE MACRO=DXC2_END_UNLOAD VARIABLE=attempts VALUE=0\nDXC2_END_UNLOAD", "Descarregando (DXC2)", 8, () => dxcAtualiza());
+    roda(DXC_UNLOAD, "Descarregando (DXC2)", 8, () => dxcAtualiza());
   } else if (act === "saveret") {
     dxcSalvar([["Tn_retrude", $("wiz-ret")]], "Salvando Tn_retrude");
   } else if (act === "savetemp") {
@@ -2501,7 +2502,7 @@ $("wiz-body").addEventListener("click", async ev => {
     logLinha("// Verificação: imprima um teste multicolor (T<n> e DXC2_END_UNLOAD já validados fora de print)");
   } else if (act === "vunload") {
     if (!confirm("Unload final (DXC2_END_UNLOAD)?")) return;
-    roda("DXC2_END_UNLOAD", "Unload final (DXC2)", 8, () => dxcAtualiza());
+    roda(DXC_UNLOAD, "Unload final (DXC2)", 8, () => dxcAtualiza());
   }
 });
 wizRender();
@@ -3275,7 +3276,15 @@ $("papelfim").onclick = async () => {
 };
 $("pidmesa").onclick = () => roda("PID_CALIBRATE HEATER=heater_bed TARGET=60", "PID da mesa @60°C", 25, () => $("salvar").style.display = "");
 $("pidbico").onclick = () => roda("PID_CALIBRATE HEATER=extruder TARGET=220", "PID do bico @220°C", 25, () => $("salvar").style.display = "");
-$("salvar").onclick = () => { $("salvar").style.display = "none"; roda("SAVE_CONFIG", "Salvando config (Klipper reinicia)", 3); };
+// SAVE_CONFIG reinicia so o processo do Klipper: os motores guardam estado e o home
+// seguinte pode andar ao contrario. Um FIRMWARE_RESTART depois resolve.
+async function resetaMotores(){
+  await new Promise(res => setTimeout(res, 15000));
+  if (!(await esperaReady(90000))) { logLinha("!! desligue e religue na chave antes de fazer home"); return; }
+  try { await fetch(base + "/printer/firmware_restart", {method:"POST"}); logLinha("// FIRMWARE_RESTART após SAVE_CONFIG"); }
+  catch(e){ logLinha("!! FIRMWARE_RESTART falhou: desligue na chave antes de fazer home"); }
+}
+$("salvar").onclick = () => { $("salvar").style.display = "none"; roda("SAVE_CONFIG", "Salvando config (Klipper reinicia)", 3, resetaMotores); };
 $("mesh").onclick = () => roda("MESH_IF_NEEDED BED_TEMP=60 CHAMBER_TEMP=0", "Mesh completo 60°C", 25);
 $("home").onclick = () => roda("G28", "Homing XYZ", 6);
 $("off").onclick = () => roda("TURN_OFF_HEATERS", "Desligando aquecedores", 1);

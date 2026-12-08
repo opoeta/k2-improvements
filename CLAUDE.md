@@ -93,6 +93,13 @@ devem ser **idempotentes** (`grep -q` antes de acrescentar).
 9. **Y travou 1x (`key789` "posicao tracking" + `key22`)** durante o 1o `T0` pos-firmware 1.1.8.0;
    com os motores soltos (`M84`) o Y corria livre e o `G28` seguinte passou. Nao reproduziu.
 
+11. **Home depois de reiniciar só o processo do Klipper pode andar ao contrario** (07/12/2026: o
+   `G28` apos um `k2 update` empurrou a mesa contra o fundo, `key789` + `key60`; 1 caso, causa
+   nao provada, mas `features/motor-state-guard` descreve o mesmo no Y). `no-carto-k2.sh` termina
+   com `scripts/mcu_reset.py` (`FIRMWARE_RESTART`) e o SALVAR da Central faz o mesmo apos o
+   `SAVE_CONFIG`. `SAVE_CONFIG`/`RESTART` pelo Fluidd ou console **nao** estao cobertos: desligue
+   na chave antes do home.
+
 ## Fatos técnicos que NÃO devem ser redescobertos
 
 - **CFS = objeto Klipper `box`** (+ `filament_rack`), lido pelo Moonraker como qualquer
