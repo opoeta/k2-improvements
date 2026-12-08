@@ -876,6 +876,15 @@
       <button data-pa="0.045">0.045</button>
       <button data-pa="0.060">0.060</button>
     </div>
+    <div class="dica" style="margin-top:12px"><b>Medir pelo sensor do bico (sem imprimir peça).</b> Carrega o slot, extruda na calha com vários valores de PA e lê a força no bico. Cerca de <b>8 min</b>; nada é salvo sozinho. Testado em PLA — <b>não use com TPU</b>.</div>
+    <div class="lin" style="gap:10px;flex-wrap:wrap">
+      <label style="min-width:auto">Slot <select id="pac-slot"></select></label>
+      <label style="min-width:auto">Bico °C <input type="number" id="pac-temp" value="220" step="5" min="190" max="270" style="width:60px"></label>
+      <button id="pac-go" class="principal"><i data-ic="gauge"></i> Medir PA</button>
+      <button id="pac-stop" class="ghost" disabled>Parar</button>
+    </div>
+    <div id="pac-res" class="dica" style="margin-top:6px"></div>
+
     <div class="dica" style="margin-top:12px"><b>Teste de linha de PA (recomendado).</b> Imprime várias linhas, cada uma com um PA diferente e um trecho <b>rápido</b> no meio. A linha com largura mais <b>uniforme</b> — sem <b>bolha</b> no fim dos trechos lentos nem <b>falha/afinamento</b> no começo dos rápidos — é o seu PA. Conte da <b>frente</b> (PA inicial) somando o passo a cada linha, e Aplique.</div>
     <div class="lin" style="gap:10px;flex-wrap:wrap">
       <label style="min-width:auto">Início <input type="number" id="pal-ini" value="0" step="0.002" min="0" max="0.2" style="width:64px"></label>
@@ -1192,7 +1201,7 @@ function trava(v){
   // desabilita tudo que dispara gcode; deixa a luz e o console livres
   document.querySelectorAll("details.acc button, .barra-global button")
     .forEach(b => {
-      if (b.classList.contains("busy")) return;
+      if (b.classList.contains("busy") || b.id === "pac-stop") return;   // Parar do PA controla o proprio estado
       // durante o wizard, os botoes que mexem nos fusos/Z ficam SEMPRE travados
       // (mover os fusos entre as duas medicoes corromperia o delta por parafuso)
       if (!v && perfAtivo && PERF_EXT.includes(b.id)) { b.disabled = true; return; }
@@ -1231,7 +1240,8 @@ async function pollConsole(){
   try {
     const d = await rpc("server.gcode_store", {count: 100});
     (d.gcode_store || []).forEach(m => {
-      if (m.time > consoleT) { consoleT = m.time; logLinha(m.message); }
+      // as leituras do READ_PRES tem milhares de numeros: resume pra nao travar o console
+      if (m.time > consoleT) { consoleT = m.time; logLinha(m.message.includes("[PRES_DATA_") ? "// [PA] leitura do sensor do bico recebida" : m.message); }
     });
   } catch(e) {}
 }
@@ -4221,6 +4231,155 @@ async function paLinha(){
   finally { trava(false); }
 }
 $("palprint").onclick = () => { if (!ocupado) paLinha(); };
+
+// ---------- PA MEDIDO pela celula de carga do bico (sem imprimir peca) ----------
+// O READ_PRES de fabrica devolve no console a forca no bico (3840 amostras = 3 s).
+// Cada leitura extruda lento -> rapido -> lento na calha. O PA do Klipper SO age em
+// movimento com X/Y, por isso o vai e vem X133-141 (extrudar parado nao mede nada).
+// Na DESCIDA do fluxo: cauda = PA baixo (erro +), afundamento = PA alto (erro -).
+// Validado em dez/2026 com Hyper PLA 220C: o sensor deu 0,05 e a peca 0,045-0,055.
+// PA-CALC-INICIO (funcoes puras - testadas em dev-mock/test_pa.js)
+const PA_FS = 1280;
+function paErro(w){                       // erro da descida em ms, ou null se nao achar o degrau
+  const soma = [0]; w.forEach(v => soma.push(soma[soma.length-1] + v));
+  const med = (a, b) => (soma[Math.round(b*PA_FS)] - soma[Math.round(a*PA_FS)]) / (Math.round(b*PA_FS) - Math.round(a*PA_FS));
+  const liso = j => (soma[j+32] - soma[j-32]) / 64;
+  // a latencia da leitura varia: acha a maior queda dentro da janela
+  let j0 = 0, queda = 0;
+  for (let j = Math.round(0.3*PA_FS); j < Math.min(w.length - 96, Math.round(2.4*PA_FS)); j++) {
+    const d = liso(j - 64) - liso(j + 64);
+    if (d > queda) { queda = d; j0 = j; }
+  }
+  const t0 = j0 / PA_FS;
+  if (queda < 20000 || t0 < 0.3 || t0 + 0.75 > w.length / PA_FS) return null;
+  const meio = (med(t0 - 0.14, t0 - 0.08) + med(t0 + 0.4, t0 + 0.6)) / 2;
+  let j = Math.round((t0 - 0.1)*PA_FS);
+  while (j < j0 + 256 && liso(j) > meio) j++;
+  const t = j / PA_FS, p0 = med(t - 0.14, t - 0.08), p1 = med(t + 0.5, t + 0.7), d = p1 - p0;
+  if (-d < 20000) return null;
+  let falta = 0, sobra = 0;
+  for (let i = j; i < Math.round((t + 0.4)*PA_FS); i++) falta += p1 - w[i];
+  for (let i = Math.round((t - 0.08)*PA_FS); i < j; i++) sobra += w[i] - p0;
+  return (falta - sobra) / PA_FS / d * 1000;
+}
+function paZero(pontos){                  // PA onde o erro cruza zero (reta nos pontos em volta)
+  const ks = [...new Set(pontos.map(p => p[0]))].sort((a, b) => a - b);
+  const m = ks.map(k => { const v = pontos.filter(p => p[0] === k); return v.reduce((s, p) => s + p[1], 0) / v.length; });
+  const i = m.findIndex((v, n) => n > 0 && v <= 0 && m[n-1] > 0);
+  if (i < 0) return null;
+  // os extremos saturam: ajusta so do ponto antes do cruzamento -1 ate o depois +1
+  const usar = pontos.filter(p => p[0] >= ks[Math.max(0, i-2)] && p[0] <= ks[Math.min(ks.length-1, i+1)]);
+  const mx = usar.reduce((s, p) => s + p[0], 0) / usar.length, my = usar.reduce((s, p) => s + p[1], 0) / usar.length;
+  const a = usar.reduce((s, p) => s + (p[0]-mx)*(p[1]-my), 0) / usar.reduce((s, p) => s + (p[0]-mx)**2, 0);
+  const z = mx - my / a;
+  return a < 0 && z >= ks[0] && z <= ks[ks.length-1] ? z : null;
+}
+function paAnalisa(dados){                // dados = [{k, rep, w}]
+  const todos = dados.map(d => ({k: d.k, rep: d.rep, e: paErro(d.w)}));
+  const bons = todos.filter(d => d.e !== null);
+  const pontos = bons.map(d => [d.k, d.e]);
+  if (bons.length < todos.length * 0.8) return {pa: null, motivo: "sinal fraco - o filamento extrudou?", pontos, faixa: null};
+  const z = paZero(pontos);
+  if (z === null) return {pa: null, motivo: "o erro nao cruzou zero entre os valores testados", pontos, faixa: null};
+  const porRep = [...new Set(bons.map(d => d.rep))].map(r => paZero(bons.filter(d => d.rep === r).map(d => [d.k, d.e]))).filter(v => v !== null);
+  return {pa: Math.round(z*1000)/1000, motivo: "", pontos, faixa: porRep.length ? [Math.min(...porRep), Math.max(...porRep)] : null};
+}
+// PA-CALC-FIM
+
+const PA_KS = [0, 0.02, 0.04, 0.06, 0.08, 0.10], PA_REPS = 4;
+let paParar = false;
+$("pac-slot").innerHTML = [0,1,2,3,4,5,6,7].map(n => '<option value="' + n + '">' + fbIdxTnn(n) + '</option>').join("");
+async function paStatus(){
+  return (await rpc("printer.objects.query", {objects:{print_stats:["state"], toolhead:["position"],
+    extruder:["pressure_advance"], "filament_switch_sensor filament_sensor":["filament_detected"]}})).status;
+}
+async function paLeSensor(script){        // roda o script (termina em READ_PRES) e devolve as amostras
+  const antes = (await rpc("server.gcode_store", {count: 1})).gcode_store;
+  const t0 = antes.length ? antes[antes.length-1].time : 0;
+  await gcode(script, 3);
+  for (let tent = 0; tent < 8; tent++) {
+    const novas = (await rpc("server.gcode_store", {count: 60})).gcode_store.filter(m => m.time > t0);
+    const erro = novas.find(m => m.message.startsWith("!!"));
+    if (erro) throw new Error(erro.message);
+    const onda = novas.map(m => m.message.match(/\[PRES_DATA_CH0_FTR_WAVE\]\[([^\]]*)\]/)).find(x => x);
+    if (onda) return onda[1].split(",").map(Number);
+    await new Promise(r => setTimeout(r, 700));
+  }
+  throw new Error("o sensor nao respondeu ao READ_PRES");
+}
+function paGrafico(pontos, pa){
+  const ys = pontos.map(p => p[1]), lim = Math.max(10, ...ys.map(Math.abs));
+  const x = k => 30 + k / PA_KS[PA_KS.length-1] * 270, y = e => 55 - e / lim * 45;
+  return '<svg viewBox="0 0 320 125" style="width:100%;max-width:340px;display:block;margin-top:6px" role="img" aria-label="erro por valor de PA">'
+    + '<line x1="30" x2="300" y1="55" y2="55" stroke="currentColor" opacity=".35"/>'
+    + pontos.map(p => '<circle cx="' + x(p[0]) + '" cy="' + y(p[1]) + '" r="2.5" fill="currentColor" opacity=".7"/>').join("")
+    + (pa === null ? "" : '<line x1="' + x(pa) + '" x2="' + x(pa) + '" y1="8" y2="102" stroke="#22d3ee" stroke-width="2"/>')
+    + PA_KS.map(k => '<text x="' + x(k) + '" y="114" font-size="9" fill="currentColor" text-anchor="middle">' + k.toFixed(2) + '</text>').join("")
+    + '<text x="2" y="14" font-size="9" fill="currentColor">baixo</text><text x="2" y="102" font-size="9" fill="currentColor">alto</text></svg>';
+}
+async function paCelula(){
+  const n = +$("pac-slot").value, tnn = fbIdxTnn(n);
+  const temp = Math.max(190, Math.min(270, Math.round(+$("pac-temp").value || 220)));
+  const res = $("pac-res");
+  let s;
+  try { s = await paStatus(); } catch(e){ setStatus("Medir PA", "sem leitura da impressora: " + e.message, "err"); return; }
+  if (["printing","paused"].includes(s.print_stats.state)) { setStatus("Medir PA", "há uma impressão em andamento ou pausada — abortado", "err"); return; }
+  if (!confirm("Medir o PA do " + tnn + " pelo sensor do bico?\n\nAquece a " + temp + "°C, carrega o filamento, extruda uns 20 cm na calha (além da purga de carga) e descarrega no fim. Leva uns 8 minutos.\n\nConfira: mesa livre e calha desimpedida. Não use com TPU. Deixe esta página aberta.")) return;
+  const moves = [0.291,0.291, 1.746,1.746,1.746, 0.291,0.291,0.291,0.291]     // 2 e 12 mm3/s
+    .map((e, i) => "G1 X" + (i % 2 ? 133 : 141) + " E" + e + " F1371").join("\n");
+  const dados = [];
+  let paAntes = null, ok = false;
+  paParar = false; trava(true); $("pac-stop").disabled = false;
+  const passo = t => { setStatus("Medindo PA (" + tnn + ")", t, "busy"); res.textContent = t; };
+  try {
+    passo("carregando o filamento…");
+    await gcode((await prefixoHome()) + "T" + n, 12);
+    passo("aquecendo e indo para a calha…");
+    await gcode("M106 S0\nM109 S" + temp + "\nG90\nBOX_GO_TO_EXTRUDE_POS\nM400", 6);
+    s = await paStatus();
+    if (!s["filament_switch_sensor filament_sensor"].filament_detected) throw new Error("o filamento nao chegou ao cabecote");
+    if (!(s.toolhead.position[1] > 370 && Math.abs(s.toolhead.position[0] - 133) < 3)) throw new Error("o cabecote nao esta na calha");
+    paAntes = s.extruder.pressure_advance;
+    await gcode("M83\nG1 E8 F300\nG1 X133 F6000\n" + moves + "\nM400\nG4 P2000", 3);
+    for (let rep = 0; rep < PA_REPS; rep++) {
+      for (const k of (rep % 2 ? [...PA_KS].reverse() : PA_KS)) {
+        if (paParar) throw new Error("parado por voce");
+        if ((await paStatus()).print_stats.state === "printing") throw new Error("comecou uma impressao");
+        passo("lendo " + (dados.length + 1) + " de " + PA_KS.length * PA_REPS + " (PA " + k.toFixed(2) + ")");
+        const w = await paLeSensor("SET_PRESSURE_ADVANCE ADVANCE=" + k.toFixed(3) + "\nG1 X133 F6000\nM400\nM83\n" + moves + "\nREAD_PRES C=3840");
+        dados.push({k, rep, w});
+        await gcode("M400", 1);
+      }
+    }
+    passo("descarregando…");
+    await gcode("SET_GCODE_VARIABLE MACRO=DXC2_END_UNLOAD VARIABLE=attempts VALUE=0\nDXC2_END_UNLOAD", 8);
+    ok = true;
+  } catch(e){
+    setStatus("FALHOU: medição de PA", e.message, "err"); logLinha("!! " + e.message);
+    res.textContent = "medição interrompida: " + e.message + ". O filamento pode ter ficado carregado.";
+  } finally {
+    // devolve o PA que estava e desliga o aquecimento, com ou sem erro
+    try { await gcode((paAntes === null ? "" : "SET_PRESSURE_ADVANCE ADVANCE=" + paAntes.toFixed(4) + "\n") + "M104 S0\nM107", 1); }
+    catch(e){ logLinha("!! nao consegui desligar o bico: " + e.message); }
+    $("pac-stop").disabled = true; trava(false);
+  }
+  if (!ok) return;
+  const r = paAnalisa(dados);
+  if (r.pa === null) {
+    res.innerHTML = "Sem resultado: " + r.motivo + "." + paGrafico(r.pontos, null);
+    setStatus("Medição de PA sem resultado", r.motivo, "err");
+  } else {
+    $("pa-val").value = r.pa.toFixed(3);        // o painput nao: a Central repoe nele o PA ativo
+    res.innerHTML = "<b>PA medido: " + r.pa.toFixed(3) + "</b>"
+      + (r.faixa ? " (rodadas: " + r.faixa[0].toFixed(3) + " a " + r.faixa[1].toFixed(3) + ")" : "")
+      + '. <button id="pac-ap" class="ghost" style="padding:2px 8px;font-size:.7rem">Aplicar agora</button> (temporário), ou <b>Salvar PA p/ este material</b> abaixo.' + paGrafico(r.pontos, r.pa);
+    $("pac-ap").onclick = () => { if (!ocupado) paAplica(r.pa); };
+    setStatus("PA medido: " + r.pa.toFixed(3), "nada foi salvo ainda", "on");
+  }
+  leCalib();
+}
+$("pac-go").onclick = () => { if (!ocupado) paCelula(); };
+$("pac-stop").onclick = () => { paParar = true; $("pac-stop").disabled = true; };
 
 // ---------- PA salvo por material (START_PRINT aplica SET_PRESSURE_ADVANCE sozinho) ----------
 // Espelha a persistencia do Z-offset: grava pa_<material> no k2_vars.cfg e o
