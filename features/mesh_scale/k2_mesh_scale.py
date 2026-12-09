@@ -90,6 +90,11 @@ class K2MeshScale:
             new_mesh.build_mesh(matrix)
         except bed_mesh.BedMeshError as e:
             raise gcmd.error(str(e))
+        # a compensacao termica do bico (blob prtouch) e um callback preso ao mesh:
+        # sem copiar, reconstruir o mesh desligava os 0,05 mm a 220C
+        ck = getattr(z_mesh, 'z_temp_compensation_callbak', None)
+        if ck is not None:
+            new_mesh.set_z_temp_compensation_callbak(ck)
         bedmesh.set_mesh(new_mesh)
         lo, hi = new_mesh.get_z_range()
         gcmd.respond_info(

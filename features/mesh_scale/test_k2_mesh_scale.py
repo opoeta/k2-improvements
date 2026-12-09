@@ -15,6 +15,11 @@ class FakeZMesh:
     def __init__(self, params, printer):
         self.params = params
         self.probed_matrix = None
+        # como no bed_mesh.py da Creality: mesh novo nasce sem a compensacao termica
+        self.z_temp_compensation_callbak = None
+
+    def set_z_temp_compensation_callbak(self, ck):
+        self.z_temp_compensation_callbak = ck
 
     def get_mesh_params(self):
         return self.params
@@ -133,6 +138,13 @@ assert abs(got[0][0] - 0.01) < 1e-9 and abs(got[1][1] - 0.05) < 1e-9 and abs(got
 m.params.update(min_x=125.0, max_x=225.0)
 bm, g = run(m, 1.0, tab)
 assert abs(bm.set_to.probed_matrix[1][0] - 0.01 + 0.0) < 0.05 and abs(bm.set_to.probed_matrix[1][1] - 0.05) < 1e-9
+# a compensacao termica do bico (callback do blob prtouch) passa pro mesh reconstruido
+quente = FakeZMesh({'min_x': 15.0, 'max_x': 335.0, 'min_y': 15.0, 'max_y': 335.0}, None)
+quente.probed_matrix = [[0.0, -0.6], [-0.3, -0.66]]
+ck = lambda: 0.05
+quente.set_z_temp_compensation_callbak(ck)
+bm, g = run(quente, 1.0, ','.join(['-0.04'] * 25))
+assert bm.set_to.z_temp_compensation_callbak is ck, 'compensacao termica perdida'
 # TRIM invalido
 for bad in ('1,2', ','.join(['0.5'] * 25)):
     try:
