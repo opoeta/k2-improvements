@@ -923,6 +923,15 @@
       <button id="patower"><i data-ic="ruler"></i> Torre de PA (TUNING_TOWER)</button>
     </div>
 
+    <div class="dica" style="margin-top:14px"><b>Validar PA (linhas + V na mesma placa).</b> Só libera depois de <b>Medir PA</b>: imprime, em volta do valor medido pelo sensor, as <b>linhas</b> (lento/rápido) e os <b>V</b> (canto a 100 mm/s), cada um com o PA impresso ao lado. Carrega o slot, faz mesh da mesa toda e aplica o Z-offset. Cerca de <b>25 min</b>. Se sensor, linha e V caírem a até <b>0,006</b> um do outro, o valor está confirmado.</div>
+    <div class="lin" style="gap:10px;flex-wrap:wrap">
+      <label style="min-width:auto">Mesa °C <input type="number" id="pav-bed" value="50" step="5" min="0" max="110" style="width:56px"></label>
+      <label style="min-width:auto">Bico °C <input type="number" id="pav-noz" value="215" step="5" min="190" max="270" style="width:60px"></label>
+      <label style="min-width:auto">Z-offset <input type="number" id="pav-z" value="0" step="0.005" min="-0.3" max="0.3" style="width:68px"></label>
+      <button id="pav-go" class="principal" disabled><i data-ic="gauge"></i> Validar PA</button>
+    </div>
+    <div id="pav-res" class="dica" style="margin-top:6px">Meça o PA primeiro (<b>Medir PA</b>, acima).</div>
+
     <div class="dica" style="margin-top:14px"><b>Salvar PA por material (o START_PRINT aplica sozinho).</b> O <b>Aplicar</b> lá em cima é <b>temporário</b> (zera no restart). Aqui você grava o PA do material — o START_PRINT chama <b>SET_PRESSURE_ADVANCE sozinho</b> em toda impressão desse material e o valor <b>sobrevive a restart</b>. Variações caem no material-base (PLA-CF usa o de PLA) e <b>default</b> vale como coringa.</div>
     <div class="lin" style="gap:10px;flex-wrap:wrap">
       <label style="min-width:auto">Material <select id="pa-mat"></select></label>
@@ -4557,6 +4566,7 @@ async function paCelula(){
     setStatus("Medição de PA sem resultado", r.motivo, "err");
   } else {
     $("pa-val").value = r.pa.toFixed(3);        // o painput nao: a Central repoe nele o PA ativo
+    paValLiga(r.pa, true);                      // libera o "Validar PA"
     res.innerHTML = "<b>PA medido: " + r.pa.toFixed(3) + "</b>"
       + (r.faixa ? " (rodadas: " + r.faixa[0].toFixed(3) + " a " + r.faixa[1].toFixed(3) + ")" : "")
       + '. <button id="pac-ap" class="ghost" style="padding:2px 8px;font-size:.7rem">Aplicar agora</button> (temporário), ou <b>Salvar PA p/ este material</b> abaixo.' + paGrafico(r.pontos, r.pa);
@@ -4567,6 +4577,97 @@ async function paCelula(){
 }
 $("pac-go").onclick = () => { if (!ocupado) paCelula(); };
 $("pac-stop").onclick = () => { paParar = true; $("pac-stop").disabled = true; };
+
+// ---------- VALIDAR PA: linhas + V na mesma placa, em volta do PA medido pelo sensor ----------
+// So libera depois de Medir PA (o valor fica no localStorage: o Ctrl+F5 nao o perde).
+// Linhas = o teste de linha de cima (passo 0,002, 13 linhas = medido +-0,012); V = chevron triplo a
+// 100 mm/s com o canto agudo (PA baixo = bolha no canto, alto = canto fino/aberto), 7 valores no
+// mesmo intervalo (passo 0,004, casam com as linhas 0,2,4...). Tudo em 1 camada de 0,2 mm.
+const PAV_LS = "k2_pa_medido";
+let paMedido = null;
+function paValFaixa(c){ return {ini: Math.max(0, Math.round((c - 0.012) * 1000) / 1000), passo: 0.002, n: 13}; }
+function paValLiga(pa, guardar){
+  paMedido = pa;
+  if (guardar) try { localStorage.setItem(PAV_LS, JSON.stringify({pa: pa, ts: Date.now()})); } catch(e){}
+  $("pav-go").disabled = pa === null;
+  if (pa === null) return;
+  const f = paValFaixa(pa);
+  $("pav-res").innerHTML = "PA medido pelo sensor: <b>" + pa.toFixed(3) + "</b> — vai testar de <b>" + f.ini.toFixed(3) + "</b> a <b>" + (f.ini + (f.n - 1) * f.passo).toFixed(3) + "</b>.";
+}
+try {
+  const guardado = JSON.parse(localStorage.getItem(PAV_LS) || "null");
+  if (guardado && typeof guardado.pa === "number" && guardado.pa >= 0 && guardado.pa <= 1) paValLiga(guardado.pa, false);
+} catch(e){}
+function paVGcode(o){   // o = {z, ini, passo, n}; devolve o gcode dos V (a cabeca chega aqui retraida e no alto)
+  const EPM = 0.05679, W = 22, H = 12, DY = 2.2, SEP = 26, X0 = 100, Y0 = 152, NV = 7, PASSO_V = 0.004;
+  const g = ["G90", "M83", "M106 S0"];
+  let retraido = true;
+  const viaja = (x, y) => {
+    if (!retraido) g.push("G1 E-1.2 F2400");
+    g.push("G1 Z" + (o.z + 0.6).toFixed(2) + " F1200", "G0 X" + x.toFixed(2) + " Y" + y.toFixed(2) + " F20000",
+           "G1 Z" + o.z.toFixed(2) + " F1200", "G1 E1.2 F2400");
+    retraido = false;
+  };
+  const arm = Math.hypot(W / 2, H) * EPM;
+  for (let i = 0; i < NV; i++) {
+    const pa = o.ini + i * PASSO_V, x0 = X0 + i * SEP;
+    g.push("SET_PRESSURE_ADVANCE ADVANCE=" + pa.toFixed(4));
+    for (let k = 0; k < 3; k++) {                 // 3 V encaixados, 2,2 mm de passo em Y
+      const yb = Y0 + k * DY;
+      viaja(x0, yb + H);
+      g.push("G1 X" + (x0 + W / 2).toFixed(2) + " Y" + yb.toFixed(2) + " E" + arm.toFixed(4) + " F6000",
+             "G1 X" + (x0 + W).toFixed(2) + " Y" + (yb + H).toFixed(2) + " E" + arm.toFixed(4) + " F6000");
+    }
+    viaja(x0 + 4, Y0 - 8);
+    g.push.apply(g, paNumero(pa.toFixed(3), x0 + 4, Y0 - 8, EPM));
+  }
+  g.push("G1 E-1.2 F2400", "G1 Z" + (o.z + 5).toFixed(2) + " F600");
+  return g.join("\n");
+}
+async function paValida(){
+  if (paMedido === null) return;
+  const c = paMedido, f = paValFaixa(c);
+  const bed = Math.max(0, Math.min(110, Math.round(+$("pav-bed").value || 50)));
+  const noz = Math.max(190, Math.min(270, Math.round(+$("pav-noz").value || 215)));
+  const zo = Math.max(-0.3, Math.min(0.3, +$("pav-z").value || 0));
+  const n = +$("pac-slot").value, tnn = fbIdxTnn(n), res = $("pav-res");
+  let s;
+  try { s = await paStatus(); } catch(e){ setStatus("Validar PA", "sem leitura da impressora: " + e.message, "err"); return; }
+  if (["printing","paused"].includes(s.print_stats.state)) { setStatus("Validar PA", "há uma impressão em andamento ou pausada — abortado", "err"); return; }
+  if (!confirm("Validar o PA " + c.toFixed(3) + " do " + tnn + "?\n\nCarrega o slot (purga na calha), faz mesh da mesa toda, e imprime na mesa: " + f.n + " linhas (PA " + f.ini.toFixed(3) + " a " + (f.ini + (f.n - 1) * f.passo).toFixed(3) + ") e 7 V. Mesa " + bed + "°C, bico " + noz + "°C, Z-offset " + zo.toFixed(3) + ". Leva uns 25 minutos.\n\nPlaca de impressão no lugar e a mesa livre.")) return;
+  if (!podeMover()) return;
+  const paAntes = s.extruder.pressure_advance;
+  trava(true);
+  const passo = t => { setStatus("Validando PA (" + tnn + ")", t, "busy"); res.textContent = t; };
+  let ok = false;
+  try {
+    passo("aquecendo a mesa e carregando o filamento…");
+    await gcode("M140 S" + bed, 1);
+    await gcode((await prefixoHome()) + "T" + n, 12);
+    if (!(await paStatus())["filament_switch_sensor filament_sensor"].filament_detected) throw new Error("o filamento nao chegou ao cabecote");
+    passo("mesh da mesa toda (bico a 140°C)…");     // mesma sequencia do START_PRINT, sem o adaptativo
+    await gcode("M109 S140\nBED_MESH_CLEAR\nBOX_NOZZLE_CLEAN\nM109 S140\nZ_TILT_ADJUST\nM109 S140\nG28 Z\nBED_MESH_CLEAR\nM190 S" + bed, 15);
+    await gcode("BED_MESH_CALIBRATE", 25);
+    passo("aquecendo o bico a " + noz + "°C…");
+    await gcode("M109 S" + noz + "\nSET_GCODE_OFFSET Z=" + zo.toFixed(3) + "\nG90\nG1 Z5 F600\nG0 X125 Y77 F12000", 8);
+    if ((await paStatus()).print_stats.state === "printing") throw new Error("comecou uma impressao");
+    passo("imprimindo as linhas e os V…");
+    await gcode(paLinhaGcode({z: 0.2, ini: f.ini, passo: f.passo, n: f.n}) + "\n" + paVGcode({z: 0.2, ini: f.ini}), 20);
+    ok = true;
+  } catch(e){
+    setStatus("FALHOU: validar PA", e.message, "err"); logLinha("!! " + e.message);
+    res.textContent = "validação interrompida: " + e.message + ". O filamento pode ter ficado carregado.";
+  } finally {
+    try { await gcode("SET_PRESSURE_ADVANCE ADVANCE=" + paAntes.toFixed(4) + "\nSET_GCODE_OFFSET Z=0\nM104 S0\nM140 S0\nM107", 1); }
+    catch(e){ logLinha("!! nao consegui desligar o aquecimento: " + e.message); }
+    trava(false);
+  }
+  if (!ok) return;
+  res.innerHTML = "<b>Impresso.</b> Espere esfriar e descole. Foto com luz rasante. <b>Linhas:</b> a mais uniforme (sem bolha no fim do trecho lento nem falha no começo do rápido). <b>V:</b> o canto mais nítido e fechado. Sensor: <b>" + c.toFixed(3) + "</b>. Se os três ficarem a até 0,006, use <b>Salvar PA p/ este material</b> abaixo.";
+  setStatus("Validação de PA impressa", "compare linhas, V e o valor do sensor", "on");
+}
+$("pav-go").onclick = () => { if (!ocupado) paValida(); };
+$("pav-z").addEventListener("input", () => { $("pav-z").dataset.edit = "1"; });
 
 // ---------- PA salvo por material (START_PRINT aplica SET_PRESSURE_ADVANCE sozinho) ----------
 // Espelha a persistencia do Z-offset: grava pa_<material> no k2_vars.cfg e o
@@ -4587,6 +4688,8 @@ async function paLerSalvos(){
     }
     paDispo = true;
     paVars = ((q.status.save_variables || {}).variables) || {};
+    const zs = paVars.zoff_pla_high_temp_plate;     // sugere o Z-offset salvo no "Validar PA"
+    if (typeof zs === "number" && isFinite(zs) && !$("pav-z").dataset.edit) $("pav-z").value = zs;
     const ks = Object.keys(paVars).filter(k => PA_KEY_RE.test(k) && typeof paVars[k] === "number" && isFinite(paVars[k])).sort();
     $("palist").innerHTML = ks.length
       ? "PA salvos (o START_PRINT aplica sozinho): " + ks.map(k =>
