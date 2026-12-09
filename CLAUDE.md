@@ -163,11 +163,15 @@ pesquisa do CFS no OrcaSlicer, receitas de curl. **Leia sob demanda.**
 
 ## Pendências (nada de código bloqueado — tudo está no ar)
 
-- **Mesh x PR Touch (nov/2026, fw 1.1.7.0):** o mesh 5×5 sai um parabolóide que exagera a
-  curvatura 3–6× (canto −0,6 mm medido; mesa real ≈ 0,1–0,25) → bordas esmagadas e "Z-offset
-  que varia". `BED_MESH_SCALE FACTOR=x` (`features/mesh_scale`) existe e o `START_PRINT` o
-  chama se `mesh_scale < 1` estiver no `k2_vars.cfg` (desligado por padrão). **Validado com 0,30 no teste de 9 quadrados (nov/2026) e já gravado** (`mesh_scale = 0.3` no
-  `k2_vars.cfg`; o resíduo frente/fundo ≈ 0,03–0,05 mm fica). Números e hipóteses: `docs/FIRMWARE-1.1.7.0.md` §4.
+- **Mesh x PR Touch — RESOLVIDO (08/12/2026): a sonda mede CERTO, use o mesh a 100%.** A mesa é
+  abaulada de verdade (cantos ≈ 0,65 mm abaixo do centro: pilha de folhas medida no paquímetro,
+  0,75 mm nos pontos dos parafusos contra 0,10 no centro; a malha previa 0,67–0,73). A conclusão
+  de nov/2026 ("exagera 3–6×", `mesh_scale 0.3`) estava **errada** e deixava os cantos com o bico
+  até ≈ 0,48 mm alto. Estado validado: `mesh_scale = 1.0`, sem `mesh_trim`, `zoff` PLA 0.075
+  (9 quadrados uniformes). **Não reaplicar `mesh_scale < 1` sem prova física nova.**
+  `BED_MESH_SCALE` (`features/mesh_scale`) continua existindo, desligado. Para ajuste local de Z,
+  imprima uma "escada" (quadrados com Z diferente) e **julgue só depois de descolar** — com as
+  peças na mesa a leitura engana. A mesa continua abaulada: peça grande sai com o fundo curvo.
 
 - **Validar ao vivo no 1º `k2 update`:** (a) `box_guard` segura o RELER RFID — o console
   da Central deve logar `BOX_SET_PRE_LOADING ignorado: ADDR/NUM vazios` e o Klipper seguir

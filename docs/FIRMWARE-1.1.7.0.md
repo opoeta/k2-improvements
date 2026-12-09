@@ -43,6 +43,11 @@ Firmwares anteriores seguem aceitas pelo verificador (1.1.5.2, 1.1.6.x); qualque
 
 O bico é a sonda (célula de carga); tudo mede **quente** (o firmware só proba a ~140 °C).
 
+> **Correção (08/12/2026, fw 1.1.8.0):** os itens "Mesh exagera a curvatura" e "Mitigação" abaixo
+> estão **refutados**. O teste da folha (pilha medida no paquímetro) mostrou os cantos ≈ 0,65 mm
+> abaixo do centro, como a malha media. Com `mesh_scale = 1.0` os 9 quadrados saíram uniformes;
+> com 0,3 os cantos ficavam altos. Ficam abaixo só como histórico.
+
 - **Log por amostra:** `step_bst_indx`, `step_bst_time`, `tri_pose`, `bst_pose`, `bst_zoft`. Normal: índice ≈ 47–57 e `bst_zoft` 0,010–0,035. **Anomalias** (índice 8–43, `bst_zoft` 0,04–0,107) em ≈ 2 % das amostras.
 - **`Z_TILT`** usa `bst_pose` (não `tri_pose`) no "Probed points range". Config: pontos X=5/345 Y=175. A rotina marca "feito" quando o erro ≤ `retry_tolerance`. Com 0,1 uma amostra anômala passou (faixa L/R de 0,0775); o valor foi baixado para **0,03** (`probe-speed/tune.py`, idempotente). Faixa L/R normal: 0,007–0,0225.
 - **Queda de borda do `Z_TILT`** (`tri_pose` em X=5/345): ≈ −0,35/−0,38 mm em corridas "quentes"; −0,77 a −1,92 em partidas a frio **(não explicado)**.
