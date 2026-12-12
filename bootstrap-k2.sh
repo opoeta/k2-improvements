@@ -19,7 +19,6 @@ REPO="${2:-opoeta/k2-improvements}"
 MODO="${1:-verificar}"
 VERFILE=/mnt/UDISK/.k2-version
 
-URL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
 DEST=/mnt/UDISK/k2-improvements
 TGZ=/mnt/UDISK/k2imp-k2.tar.gz
 
@@ -32,6 +31,11 @@ if [ "$MODO" = "install" ]; then
     fi
 fi
 
+# Baixa exatamente o commit que sera registrado como versao (sem corrida com um push no
+# meio). Sem resposta da API, cai no main e nao grava versao.
+SHA=$(python3 -c "import json,urllib.request;print(json.load(urllib.request.urlopen('https://api.github.com/repos/${REPO}/commits/main',timeout=30))['sha'])" 2>/dev/null || true)
+URL="https://github.com/${REPO}/archive/${SHA:-refs/heads/main}.tar.gz"
+
 echo "==> Baixando ${URL}"
 
 baixar() {
@@ -42,21 +46,14 @@ baixar() {
     # 2) wget real (Entware) ou busybox wget
     if command -v wget >/dev/null 2>&1; then
         wget -q -O "$TGZ" "$URL" 2>/dev/null && return 0
-        wget --no-check-certificate -q -O "$TGZ" "$URL" 2>/dev/null && return 0
     fi
     # 3) python3 urllib - sempre presente no firmware stock
     if command -v python3 >/dev/null 2>&1; then
         python3 - "$URL" "$TGZ" << 'PYEOF' && return 0
-import socket, ssl, sys, urllib.request
+import socket, sys, urllib.request
 socket.setdefaulttimeout(60)
-url, dest = sys.argv[1], sys.argv[2]
-try:
-    urllib.request.urlretrieve(url, dest)
-except Exception:
-    # fallback sem verificacao de certificado (CA bundle ausente no firmware)
-    ctx = ssl._create_unverified_context()
-    with urllib.request.urlopen(url, context=ctx) as r, open(dest, "wb") as f:
-        f.write(r.read())
+# com verificacao de certificado: o que se baixa aqui roda como root
+urllib.request.urlretrieve(sys.argv[1], sys.argv[2])
 PYEOF
     fi
     return 1
@@ -64,7 +61,7 @@ PYEOF
 
 if ! baixar; then
     echo "E: download falhou por todos os metodos (curl/wget/python3)."
-    echo "   Verifique se a impressora tem acesso a internet."
+    echo "   Verifique se a impressora tem acesso a internet e a data/hora certa (TLS)."
     exit 1
 fi
 
@@ -90,7 +87,7 @@ if [ "$MODO" = "install" ]; then
     sleep 5
     sh "$DEST/no-carto-k2.sh"
     # registra a versao instalada e instala/atualiza o comando k2
-    SHA=$(python3 -c "import json,ssl,urllib.request;ctx=ssl._create_unverified_context();print(json.load(urllib.request.urlopen('https://api.github.com/repos/${REPO}/commits/main',context=ctx,timeout=30))['sha'][:12])" 2>/dev/null || true)
+    SHA=$(printf '%.12s' "$SHA")
     [ -n "$SHA" ] && echo "$SHA" > $VERFILE
     cp -f "$DEST/k2" /usr/bin/k2 && chmod +x /usr/bin/k2
     echo "==> Comando k2 instalado (versao ${SHA:-desconhecida})"

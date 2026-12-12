@@ -67,5 +67,32 @@ const monta = (codigo, ctx, saida) => new Function(...Object.keys(ctx), codigo +
   assert.deepStrictEqual(ordem, [true, "ociosa", false]);
   ordem = []; await roda("erro", "x", 1);           // key33 nao e key3: falha direto, sem repetir
   assert.deepStrictEqual(ordem, [true, false]);
+
+  // aviso de posicao: so longe do centro, com o mesh interpolado no ponto
+  const aviso = monta(pega("function meshNoPonto") + pega("function pcAvisoPosicao"), {}, "[meshNoPonto, pcAvisoPosicao]");
+  const m = {mesh_matrix: [[0, 0.1], [0.2, 0.3]], mesh_min: [0, 0], mesh_max: [100, 100]};
+  assert(Math.abs(aviso[0](m, 50, 50) - 0.15) < 1e-9);
+  assert.strictEqual(aviso[0]({mesh_matrix: [[]]}, 1, 1), null);
+  assert.strictEqual(aviso[1]([180, 170, 0.2], m), "");
+  assert(/centro/.test(aviso[1]([40, 40, 0.2], m)) && /\+0\.120/.test(aviso[1]([40, 40, 0.2], m)));
+
+  // restaurar: so um k2_vars.cfg de verdade
+  const valida = monta(pega("function calValida"), {}, "calValida");
+  assert(valida("[Variables]\nmesh_scale = 1.0\nmesh_trim = None\n"));
+  assert(!valida("[printer]\nkinematics = corexy\n") && !valida("[Variables]\n[gcode_macro X]\n"));
+
+  // offset salvo: material, senao default, senao nada
+  const salvo = monta(pega("function zcSalvoDe"), {}, "zcSalvoDe");
+  assert.strictEqual(salvo({zoff_pla_a: 0.1, zoff_default_a: 0.2}, "PLA", "a"), 0.1);
+  assert.strictEqual(salvo({zoff_default_a: 0.2}, "PETG", "a"), 0.2);
+  assert.strictEqual(salvo({}, "PLA", "a"), null);
+
+  // assistente: mesma ordem do START_PRINT, escala so quando ligada
+  const prep = monta(pega("function zwPreparo"), {}, "zwPreparo");
+  const g = prep(60, 0, 0.035, 1, "").trim().split("\n");
+  assert(g.indexOf("Z_TILT_ADJUST") < g.indexOf("G28 Z") && g.indexOf("G28 Z") < g.indexOf("BED_MESH_CALIBRATE"));
+  assert.strictEqual(g[g.length - 1], "SET_GCODE_OFFSET Z=0.035");
+  assert(!g.some(l => /^(G4|BED_MESH_SCALE)/.test(l)));
+  assert(prep(100, 5, 0, 0.5, "").includes("G4 P300000\n") && prep(60, 0, 0, 0.5, "").includes("BED_MESH_SCALE FACTOR=0.5"));
   console.log("OK");
 })().catch(e => { console.error(e); process.exit(1); });

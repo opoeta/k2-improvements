@@ -19,7 +19,7 @@ curl -sSL https://raw.githubusercontent.com/opoeta/k2-improvements/main/instalar
 Direto no shell da impressora (não tem `curl`/`wget`; usa `python3`):
 
 ```sh
-python3 -c "import urllib.request,ssl;ctx=ssl._create_unverified_context();open('/tmp/bj.sh','wb').write(urllib.request.urlopen('https://raw.githubusercontent.com/opoeta/k2-improvements/main/bootstrap-k2.sh',context=ctx).read())" && sh /tmp/bj.sh install
+python3 -c "import urllib.request;open('/tmp/bj.sh','wb').write(urllib.request.urlopen('https://raw.githubusercontent.com/opoeta/k2-improvements/main/bootstrap-k2.sh').read())" && sh /tmp/bj.sh install
 ```
 
 O clone fica em `/mnt/UDISK/k2-improvements` e a instalação roda `no-carto-k2.sh` (cada feature reinicia o Klipper; ~2–3 min).

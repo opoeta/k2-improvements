@@ -53,5 +53,5 @@ python ${SCRIPT_DIR}/../../scripts/ensure_included.py \
 python ${SCRIPT_DIR}/../../scripts/ensure_included.py \
     ~/printer_data/config/custom/main.cfg Adaptive_Meshing.cfg
 
-/etc/init.d/klipper restart
+[ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart
 echo "I: KAMP LINE_PURGE instalado - ligue Label objects no slicer e troque a prime line por LINE_PURGE"

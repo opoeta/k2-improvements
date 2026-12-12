@@ -26,4 +26,4 @@ python ${SCRIPT_DIR}/../../scripts/ensure_included.py \
 python ${SCRIPT_DIR}/../../scripts/ensure_included.py \
     "$CUSTOM/main.cfg" k2_start_print_fast_stop.cfg
 echo "I: fast_stop instalado (START_PRINT cancelavel)"
-/etc/init.d/klipper restart
+[ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart

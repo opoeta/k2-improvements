@@ -16,11 +16,11 @@ VERFILE=/mnt/UDISK/.k2-version
 RAW_BOOT="https://raw.githubusercontent.com/${REPO}/main/bootstrap-k2.sh"
 
 sha_remoto() {
-    python3 -c "import json,ssl,urllib.request;ctx=ssl._create_unverified_context();print(json.load(urllib.request.urlopen('https://api.github.com/repos/${REPO}/commits/main',context=ctx,timeout=30))['sha'][:12])" 2>/dev/null || true
+    python3 -c "import json,urllib.request;print(json.load(urllib.request.urlopen('https://api.github.com/repos/${REPO}/commits/main',timeout=30))['sha'][:12])" 2>/dev/null || true
 }
 
 baixa_bootstrap() {
-    python3 -c "import ssl,urllib.request;ctx=ssl._create_unverified_context();open('${1}','wb').write(urllib.request.urlopen('${RAW_BOOT}',context=ctx,timeout=60).read())" 2>/dev/null
+    python3 -c "import urllib.request;open('${1}','wb').write(urllib.request.urlopen('${RAW_BOOT}',timeout=60).read())" 2>/dev/null
 }
 
 case "${1:-status}" in

@@ -14,4 +14,4 @@ python ${SCRIPT_DIR}/../../scripts/ensure_included.py \
     ~/printer_data/config/printer.cfg custom/main.cfg
 python ${SCRIPT_DIR}/../../scripts/ensure_included.py \
     ~/printer_data/config/custom/main.cfg k2_prtouch_safe_xy.cfg
-/etc/init.d/klipper restart
+[ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart

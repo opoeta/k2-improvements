@@ -12,4 +12,4 @@ if ! grep -qE 'include overrides.cfg' ~/printer_data/config/custom/main.cfg; the
     echo '[include overrides.cfg]' >> ~/printer_data/config/custom/main.cfg
 fi
 
-/etc/init.d/klipper restart
+[ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart

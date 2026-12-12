@@ -135,6 +135,27 @@ for mat, tem in (("ABS-GF", True), ("asa-cf", True), ("PC-ABS", False), ("PLA", 
     assert ("M141 S45.0" in ls) == tem, mat
 
 # ---- eco dos parametros nao leva aspas nem chars que o parser corta ----
+# ---- G28 Z repetido: pulado so no adaptativo com Z ja homeado ----
+def g28s(adaptive, homed="xyz", carto=False):
+    p = impressora({}, carto=carto)
+    p["toolhead"] = Obj(homed_axes=homed)
+    return linhas(START, p, ADAPTIVE=adaptive, **A).count("G28 Z")
+assert (g28s(1), g28s(1, homed=""), g28s(0)) == (1, 2, 2), (g28s(1), g28s(1, homed=""), g28s(0))
+
+# ---- soak so com mesa fria; fatiador e soak_min mandam ----
+def soak_min(sv=None, mesa=25.0, **extra):
+    ls = linhas(START, impressora(sv or {}, mesa=mesa), ADAPTIVE=1, **dict(A, **extra))
+    return len([l for l in ls if l.startswith("G4 P")])
+assert soak_min(BED_TEMP=100) == 5 and soak_min(BED_TEMP=60) == 0
+assert soak_min(BED_TEMP=100, mesa=98.0) == 0, "mesa ja quente: sem soak"
+assert soak_min({"soak_min": 2}) == 2 and soak_min({"soak_min": 0}, BED_TEMP=100) == 0
+assert soak_min({"soak_min": 2}, SOAK_TIME=0) == 0 and soak_min(SOAK_TIME=3) == 3
+
+# ---- aviso quando a combinacao nao tem Z-offset salvo ----
+def avisos(sv):
+    return [l for l in linhas(START, impressora(sv), ADAPTIVE=1, **A) if "sem Z-offset salvo" in l]
+assert avisos({}) and not avisos({"zoff_pla_textured_pei_plate": 0.1})
+
 eco = depois(linhas(START, impressora({}), ADAPTIVE=1, PLATE='a"b#c;d*e', **A), 'STATUS_MSG PREFIX="[START_PRINT]:" MSG="Start')[0]
 assert eco.count('"') == 4 and not set("#;*") & set(eco), eco
 print("OK")
