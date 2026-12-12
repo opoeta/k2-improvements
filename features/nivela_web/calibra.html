@@ -3938,7 +3938,8 @@ $("ztilt").onclick = () => {
   roda("BED_MESH_CLEAR\nZ_TILT_ADJUST", "Alinhando os fusos Z", 15, () => leCalib());
 };
 // mesh
-$("meshcal").onclick  = () => podeMover() && roda("BED_MESH_CALIBRATE", "Criando mesh da mesa toda", 25, () => { leCalib(); $("salvar").style.display = ""; });
+// sem o RESET o KAMP mede so a area dos objetos do ultimo print
+$("meshcal").onclick  = () => podeMover() && roda("EXCLUDE_OBJECT_DEFINE RESET=1\nBED_MESH_CALIBRATE", "Criando mesh da mesa toda", 25, () => { leCalib(); $("salvar").style.display = ""; });
 $("meshout").onclick  = () => roda("BED_MESH_OUTPUT", "Lendo valores do mesh", 2);
 $("meshclear").onclick= () => roda("BED_MESH_CLEAR", "Limpando o mesh ativo", 2, () => leCalib());
 // probe / z-offset
@@ -4442,7 +4443,7 @@ function zwPreparo(bed, soak, offset, escala, trim){
   const esc = escala < 1 || trim ? "BED_MESH_SCALE FACTOR=" + escala + " TRIM=\"" + trim + "\"\n" : "";
   return "M140 S" + bed + "\nM104 S140\nM190 S" + bed + "\n" + (soak > 0 ? "G4 P" + soak * 60000 + "\n" : "")
     + "M109 S140\nBOX_NOZZLE_CLEAN\nM109 S140\nBED_MESH_CLEAR\nZ_TILT_ADJUST\nM109 S140\nG28 Z\nBED_MESH_CLEAR\n"
-    + "BED_MESH_CALIBRATE\n" + esc + "SET_GCODE_OFFSET Z=" + offset.toFixed(3) + "\n";
+    + "EXCLUDE_OBJECT_DEFINE RESET=1\nBED_MESH_CALIBRATE\n" + esc + "SET_GCODE_OFFSET Z=" + offset.toFixed(3) + "\n";
 }
 $("zw-start").onclick = async () => {
   if (ocupado) return;

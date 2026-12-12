@@ -91,6 +91,8 @@ const monta = (codigo, ctx, saida) => new Function(...Object.keys(ctx), codigo +
   const prep = monta(pega("function zwPreparo"), {}, "zwPreparo");
   const g = prep(60, 0, 0.035, 1, "").trim().split("\n");
   assert(g.indexOf("Z_TILT_ADJUST") < g.indexOf("G28 Z") && g.indexOf("G28 Z") < g.indexOf("BED_MESH_CALIBRATE"));
+  assert.strictEqual(g[g.indexOf("BED_MESH_CALIBRATE") - 1], "EXCLUDE_OBJECT_DEFINE RESET=1"); // mesa toda
+  assert(html.includes('roda("EXCLUDE_OBJECT_DEFINE RESET=1\\nBED_MESH_CALIBRATE"'));
   assert.strictEqual(g[g.length - 1], "SET_GCODE_OFFSET Z=0.035");
   assert(!g.some(l => /^(G4|BED_MESH_SCALE)/.test(l)));
   assert(prep(100, 5, 0, 0.5, "").includes("G4 P300000\n") && prep(60, 0, 0, 0.5, "").includes("BED_MESH_SCALE FACTOR=0.5"));
