@@ -8,6 +8,7 @@ import mcu_reset
 
 chamadas = []
 estados = []
+impressao = ["standby"]
 
 
 class H(BaseHTTPRequestHandler):
@@ -19,6 +20,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/printer/info":
             self._ok({"state": estados.pop(0) if len(estados) > 1 else estados[0]})
+        elif "print_stats" in self.path:
+            self._ok({"status": {"print_stats": {"state": impressao[0]}}})
         else:
             chamadas.append("motor")
             pronto = chamadas.count("motor") > 1
@@ -46,6 +49,12 @@ chamadas.clear()
 estados[:] = ["shutdown"]
 assert mcu_reset.main(base, espera=10, pausa=0) == 0
 assert chamadas == ["/printer/firmware_restart"], chamadas
+
+# print em andamento: nao reseta
+chamadas.clear()
+impressao[0] = "printing"
+assert mcu_reset.main(base, espera=10, pausa=0) == 1
+assert chamadas == [], chamadas
 
 srv.shutdown()
 print("OK")

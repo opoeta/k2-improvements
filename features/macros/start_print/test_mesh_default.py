@@ -42,7 +42,7 @@ def linhas(tpl, printer, **params):
     return [l.strip() for l in out.splitlines() if l.strip()]
 
 
-def impressora(sv, carto=False, extra=True, objetos=()):
+def impressora(sv, carto=False, extra=True, objetos=(), torre=None, mesa=25.0):
     p = Obj({
         "gcode_macro _START_PRINT_VARS": Obj(heat_soak=0, offset_default=0, offset_pla=0),
         "save_variables": Obj(variables=sv),
@@ -57,6 +57,9 @@ def impressora(sv, carto=False, extra=True, objetos=()):
                                           attach_macro="", detach_macro="",
                                           mesh_margin=0, fuzz_amount=0),
     })
+    p["heater_bed"] = Obj(temperature=mesa)
+    if torre:
+        p["prime_tower"] = Obj(detected=True, polygon=torre)
     if carto:
         p["cartographer"] = Obj(state="ready")   # status nao vazio = verdadeiro, como no Klipper
     return p
@@ -108,4 +111,30 @@ p = cal(PROFILE="60.0c_0.0c")             # _CREATE_MESH: perfil guardado = mesa
 assert p.endswith("PROFILE=60.0c_0.0c") and "mesh_min=5.0,5.0" in p and "mesh_max=345.0,345.0" in p, p
 ad = cal(PROFILE="adaptive", ADAPTIVE=1)  # ramo carto: area da peca + nome
 assert ad.endswith("PROFILE=adaptive") and "mesh_min=100.0,120.0" in ad, ad
+# ---- torre de purga entra na area adaptativa; sozinha nao vira area ----
+TORRE = [[300, 300], [320, 300], [320, 320], [300, 320]]
+t = depois(linhas(KAMP, impressora({}, objetos=OBJ, torre=TORRE), ADAPTIVE=1), "_BED_MESH_CALIBRATE")[0]
+assert "mesh_min=100.0,120.0" in t and "mesh_max=320.0,320.0" in t, t
+t = depois(linhas(KAMP, impressora({}, torre=TORRE), ADAPTIVE=1), "_BED_MESH_CALIBRATE")[0]
+assert "mesh_min=5.0,5.0" in t and "mesh_max=345.0,345.0" in t, t
+
+# ---- camara: o M191 nao pode deixar a mesa a 105C ----
+ls = linhas(START, impressora({}), ADAPTIVE=1, CHAMBER_TEMP=50, **dict(A, BED_TEMP=80))
+i = ls.index("M191 S50.0")
+assert ls[i + 1:i + 3] == ["M140 S80.0", "M106 P2 S0"], ls[i:i + 4]
+assert any(l.startswith("TEMPERATURE_WAIT SENSOR=heater_bed") for l in ls[i:]), "mesa volta antes do mesh"
+
+# ---- espera da mesa: BED_TEMP=0 nao trava ----
+ls = linhas(START, impressora({}), ADAPTIVE=1, **dict(A, BED_TEMP=0))
+assert not depois(ls, "TEMPERATURE_WAIT SENSOR=heater_bed")
+assert any("ESFRIAR" in l for l in linhas(START, impressora({}, mesa=80.0), **A))
+
+# ---- heat bump pelo material-base ----
+for mat, tem in (("ABS-GF", True), ("asa-cf", True), ("PC-ABS", False), ("PLA", False)):
+    ls = linhas(START, impressora({}), ADAPTIVE=1, CHAMBER_TEMP=40, **dict(A, MATERIAL=mat))
+    assert ("M141 S45.0" in ls) == tem, mat
+
+# ---- eco dos parametros nao leva aspas nem chars que o parser corta ----
+eco = depois(linhas(START, impressora({}), ADAPTIVE=1, PLATE='a"b#c;d*e', **A), 'STATUS_MSG PREFIX="[START_PRINT]:" MSG="Start')[0]
+assert eco.count('"') == 4 and not set("#;*") & set(eco), eco
 print("OK")

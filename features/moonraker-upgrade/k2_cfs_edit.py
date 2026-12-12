@@ -141,13 +141,14 @@ class K2CfsEdit:
         tnn = web_request.get_str("tnn").upper().strip()
         if not re.match(r"^T[1-4][A-D]$", tnn):
             raise self.server.error("tnn invalido (esperado T1A..T4D)", 400)
-        enviado = _envia_9999({"method": "set",
-                               "params": {"cId": tnn, "cRFIDRefresh": 1}})
+        # socket bloqueante fora do loop: parava o Moonraker inteiro por ate 4 s
+        enviado = await self.server.get_event_loop().run_in_thread(
+            _envia_9999, {"method": "set", "params": {"cId": tnn, "cRFIDRefresh": 1}})
         return {"ok": enviado, "tnn": tnn}
 
     async def _handle(self, web_request: WebRequest) -> Dict[str, Any]:
         if web_request.get_request_type() == RequestType.POST:
-            return self._edita(web_request)
+            return await self._edita(web_request)
         saida: Dict[str, Any] = {}
         for rotulo, caminho in (("modify", ARQ_MODIFY), ("box", ARQ_BOX)):
             try:
@@ -156,7 +157,7 @@ class K2CfsEdit:
                 saida[rotulo] = None
         return saida
 
-    def _edita(self, web_request: WebRequest) -> Dict[str, Any]:
+    async def _edita(self, web_request: WebRequest) -> Dict[str, Any]:
         tnn = web_request.get_str("tnn").upper().strip()
         if not re.match(r"^T[1-4][A-D]$", tnn):
             raise self.server.error("tnn invalido (esperado T1A..T4D)", 400)
@@ -227,7 +228,7 @@ class K2CfsEdit:
             pa = float(pressao) if pressao else 0.04
         except ValueError:
             pa = 0.04
-        enviado = _envia_9999({
+        enviado = await self.server.get_event_loop().run_in_thread(_envia_9999, {
             "method": "set",
             "params": {
                 "cId": tnn,

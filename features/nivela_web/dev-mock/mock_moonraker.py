@@ -6,7 +6,7 @@ ST = {"off": 0.09, "vars": {"cur_placa":"high_temp_plate","cur_mat":"pla",
        "placa_high_temp_plate":"High Temp Plate","zoff_pla_high_temp_plate":0.09}}
 def status(objs):
     base = {
-      "print_stats":{"state":"printing","filename":"retraction_PLA.gcode"},
+      "print_stats":{"state":"printing","filename":"retraction_PLA.gcode","filament_used":120.0},
       "box":{"T1":{"vender":["unknown","3A9250276A210100100A29890165000001000000","-1","unknown"],"remain_len":["0","16","-1","0"],"color_value":["0ffffff","00A2989","0000000","03ddf57"],"material_type":["000001","101001","001601","000002"],"temperature":"31","dry_and_humidity":"38"},
              "T2":{"vender":["unknown","unknown","unknown","unknown"],"remain_len":["0","0","0","0"],"color_value":["0ff8b1f","01b04ae","0ba552a","09cff4f"],"material_type":["000001","000002","000001","000002"],"temperature":"30","dry_and_humidity":"41"},
              "same_material":[["001601","0000000",["T1C"],"PLA"],["101001","00A2989",["T1B"],"Hyper PLA"],["000001","0ffffff",["T1A","T2A","T2C"],"PLA"],["000002","03ddf57",["T1D","T2B","T2D"],"PETG"]]},

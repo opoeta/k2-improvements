@@ -13,6 +13,7 @@ import logging
 import re
 import os
 import json
+import shutil
 import socket
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
@@ -82,26 +83,30 @@ class SpoolmanAdmin:
             if txt and not txt.endswith("\n"):
                 txt += "\n"
             txt += "\n" + bloco
-        # backup antes de gravar
+        # backup antes de gravar (sem truncar o anterior se o conf nao abrir)
         try:
-            with open(self.conf_path + ".bak-admin", "w") as f:
-                pass
-            import shutil
             shutil.copy(self.conf_path, self.conf_path + ".bak-admin")
         except Exception:
             pass
-        with open(self.conf_path, "w") as f:
+        # gravacao atomica: queda no meio deixava o conf vazio e o Moonraker sem subir.
+        # realpath: se o conf for um link, troca o alvo e mantem o link.
+        alvo = os.path.realpath(self.conf_path)
+        with open(alvo + ".tmp", "w") as f:
             f.write(txt)
+        if os.path.exists(alvo):
+            shutil.copymode(alvo, alvo + ".tmp")
+        os.replace(alvo + ".tmp", alvo)
 
     async def _handle_config(self, web_request: WebRequest) -> Dict[str, Any]:
         if web_request.get_request_type() == RequestType.POST:
             server = web_request.get_str("server").strip()
-            sync_rate = web_request.get_int("sync_rate", 5)
+            sync_rate = max(1, min(3600, web_request.get_int("sync_rate", 5)))
             # normaliza: garante http:// e sem barra final
             if not re.match(r"^https?://", server):
                 server = "http://" + server
             server = server.rstrip("/")
-            if not re.match(r"^https?://[^/\s]+", server):
+            # fullmatch: uma quebra de linha aqui escrevia secoes no moonraker.conf
+            if not re.fullmatch(r"https?://[^/\s#;]+(/[^\s#;]*)?", server):
                 raise self.server.error("URL invalida: %s" % server, 400)
             self._gravar_conf(server, sync_rate)
             # responde primeiro, reinicia depois (senao a resposta nao chega)
@@ -165,23 +170,14 @@ class SpoolmanAdmin:
                     "url": "http://%s:%d" % (ip, porta), "versao": versao}
 
     async def _handle_scan(self, web_request: WebRequest) -> Dict[str, Any]:
-        base = web_request.get_str("subnet", None)   # ex "10.10.1"
-        portas_arg = web_request.get_str("portas", None)
-        if portas_arg:
-            try:
-                portas = [int(p) for p in portas_arg.split(",") if p.strip()]
-            except Exception:
-                portas = PORTAS_PADRAO
-        else:
-            portas = PORTAS_PADRAO
-        if not base:
-            ip = self._ip_local()
-            if not ip:
-                raise self.server.error(
-                    "nao consegui detectar a subnet; informe manualmente", 400)
-            base = ".".join(ip.split(".")[:3])
-        base = base.rstrip(".")
-        # varre base.1 .. base.254 nas portas escolhidas
+        # so a subnet da impressora e as portas do Spoolman: parametros livres
+        # deixavam qualquer um na LAN usar a impressora de scanner
+        portas = PORTAS_PADRAO
+        ip = self._ip_local()
+        if not ip:
+            raise self.server.error("nao consegui detectar a subnet", 400)
+        base = ".".join(ip.split(".")[:3])
+        # varre base.1 .. base.254 nas portas padrao
         sem = asyncio.Semaphore(80)
         tarefas = []
         for host in range(1, 255):
