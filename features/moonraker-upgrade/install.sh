@@ -7,22 +7,18 @@
 set -e
 SRC=/mnt/UDISK/.k2cam-src
 ZIP=/mnt/UDISK/k2cam.zip
-URL="https://github.com/DnG-Crafts/K2-Camera/archive/refs/heads/main.zip"
+# commit fixo: o que se baixa aqui roda como root; subir o hash so depois de revisar
+CAM_SHA=300027747bc4ec4088e3900908c407cd9e3361df
+URL="https://github.com/DnG-Crafts/K2-Camera/archive/${CAM_SHA}.zip"
 CONF=/usr/share/moonraker/moonraker.conf
 MUDOU=0
 
 if ! grep -q "API_VERSION = (1, 4" /usr/share/moonraker/server.py 2>/dev/null; then
     echo "I: baixando K2-Camera (zip via python3)"
     python3 - "$URL" "$ZIP" << 'PYEOF'
-import socket, ssl, sys, urllib.request
+import socket, sys, urllib.request
 socket.setdefaulttimeout(60)
-url, dest = sys.argv[1], sys.argv[2]
-try:
-    urllib.request.urlretrieve(url, dest)
-except Exception:
-    ctx = ssl._create_unverified_context()
-    with urllib.request.urlopen(url, context=ctx) as r, open(dest, "wb") as f:
-        f.write(r.read())
+urllib.request.urlretrieve(sys.argv[1], sys.argv[2])
 PYEOF
     rm -rf ${SRC}
     mkdir -p ${SRC}
@@ -33,12 +29,12 @@ PYEOF
         mv /usr/share/moonraker /usr/share/moonraker_backup
     fi
     rm -rf /usr/share/moonraker
-    cp -r ${SRC}/K2-Camera-main/moonraker /usr/share/moonraker
+    cp -r ${SRC}/K2-Camera-${CAM_SHA}/moonraker /usr/share/moonraker
     for f in camera.html snapshot.html index.html favicon.ico mylogo.png; do
-        cp ${SRC}/K2-Camera-main/${f} /usr/share/frontend/${f}
+        cp ${SRC}/K2-Camera-${CAM_SHA}/${f} /usr/share/frontend/${f}
     done
-    cp ${SRC}/K2-Camera-main/camera.html   /usr/share/fluidd/camera.html
-    cp ${SRC}/K2-Camera-main/snapshot.html /usr/share/fluidd/snapshot.html
+    cp ${SRC}/K2-Camera-${CAM_SHA}/camera.html   /usr/share/fluidd/camera.html
+    cp ${SRC}/K2-Camera-${CAM_SHA}/snapshot.html /usr/share/fluidd/snapshot.html
     rm -rf ${ZIP} ${SRC}
     MUDOU=1
     echo "I: moonraker upstream instalado"
@@ -46,8 +42,10 @@ fi
 
 # CORS por origem exata (wildcard de IP nao e permitido pelo moonraker 1.4)
 sed -i '\|^  \*://10\.10\.1\.\*$|d' ${CONF}
-if ! grep -q '10.10.1.240:4408' ${CONF}; then
-    sed -i 's|^cors_domains:|cors_domains:\n  http://10.10.1.240:4408\n  http://10.10.1.240|' ${CONF}
+# IP lido da rota: fixo no arquivo, a Central quebrava se o roteador trocasse o endereco
+IP=$(ip route get 1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)
+if [ -n "$IP" ] && ! grep -q "http://${IP}:4408" ${CONF}; then
+    sed -i "s|^cors_domains:|cors_domains:\n  http://${IP}:4408\n  http://${IP}|" ${CONF}
     MUDOU=1
     echo "I: cors_domains com origens exatas da LAN"
 fi

@@ -11,7 +11,7 @@ python "${SCRIPT_DIR}/tune.py" "${CFG}"
 RC=$?
 
 if [ "$RC" = "10" ]; then
-    /etc/init.d/klipper restart
+    [ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart
     echo "I: mesh/z_tilt mais rapidos - Klipper reiniciado"
 elif [ "$RC" != "0" ]; then
     echo "E: probe-speed/tune.py falhou (rc=${RC}) - printer.cfg intacto"

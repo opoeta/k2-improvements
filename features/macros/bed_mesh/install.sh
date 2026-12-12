@@ -15,4 +15,4 @@ ln -sf ${SCRIPT_DIR}/bed_mesh.cfg \
 python ${SCRIPT_DIR}/../../../scripts/ensure_included.py \
     ~/printer_data/config/custom/main.cfg bed_mesh.cfg
 
-/etc/init.d/klipper restart
+[ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart

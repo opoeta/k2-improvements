@@ -19,6 +19,20 @@ mexe no homing sem poder testar).
 - Testes novos: `features/moonraker-upgrade/test_guardas.py`,
   `features/nivela_web/dev-mock/test_guardas.js`.
 
+## Segunda rodada (12/12/2026, branch `fix/auditoria-resto`)
+
+Aplicados: SP9 (`G28 Z` repetido), os itens abertos de 08/12 (SP3, SP8, Z3, Z7, A5, A7, A8, A9,
+A10, A11, A13, A14) e as 8 melhorias. Z6 entra na linha de estado da 1a camada.
+
+Comportamento novo a saber:
+- Soak: so com mesa fria na chamada; `soak_min` (Central) ou 5 min com mesa >= 80 C. `SOAK_TIME`
+  do fatiador continua mandando.
+- Rodizio de backups move os antigos para `backups-antigos/` (nada e apagado).
+- Download so com certificado TLS valido (testado na impressora) e K2-Camera em commit fixo.
+
+Testes locais passando. Falta prova em print real: soak, `G28 Z` pulado, assistente de Z-offset,
+"conferir o mesh" da folha, restaurar `k2_vars.cfg`.
+
 ## Falhas (mais grave primeiro)
 
 | # | Onde | O que acontece | Situação | Correção mínima |

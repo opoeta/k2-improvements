@@ -14,7 +14,7 @@ set -e
 if [ "$RC" -eq 0 ] || [ "$RC" -eq 2 ]; then
     rm -f "${TARGET}c" ~/klipper/klippy/extras/__pycache__/virtual_sdcard.*.pyc 2>/dev/null || true
     echo "I: virtual-sdcard-guard aplicado (RC=$RC) - reiniciando klipper"
-    /etc/init.d/klipper restart
+    [ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart
 else
     echo "W: virtual-sdcard-guard NAO aplicado (RC=$RC) - virtual_sdcard.py inalterado, seguindo"
 fi

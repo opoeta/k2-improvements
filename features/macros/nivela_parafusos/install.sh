@@ -15,4 +15,4 @@ ln -sf ${SCRIPT_DIR}/nivela_parafusos.cfg \
 python ${SCRIPT_DIR}/../../../scripts/ensure_included.py \
     ~/printer_data/config/custom/main.cfg nivela_parafusos.cfg
 
-/etc/init.d/klipper restart
+[ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart

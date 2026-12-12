@@ -772,6 +772,7 @@
         <label style="min-width:auto">Folha (mm) <input type="number" id="papel-z" value="0.10" step="0.01" min="0.02" max="0.6" style="width:64px"></label>
         <label style="min-width:auto">Mesa °C <input type="number" id="papel-bed" value="60" step="5" min="0" max="110" style="width:56px"></label>
         <label style="min-width:auto">Bico °C <input type="number" id="papel-noz" value="140" step="5" min="0" max="180" style="width:56px"></label>
+        <label style="min-width:auto" title="Mantém o mesh ligado: mostra o que o print vai fazer. Não gire os knobs nesse modo"><input type="checkbox" id="papel-mesh"> conferir o mesh</label>
       </div>
       <div class="botoes" id="papelini">
         <button id="papelquente" class="principal"><i data-ic="flame"></i> Iniciar (aquece + home quente)</button>
@@ -868,6 +869,14 @@
       <button id="zcsave" class="salvar"><i data-ic="save"></i> Salvar offset atual p/ esta combinação</button>
     </div>
     <div id="zc-atual-hint" class="dica" style="margin-top:4px;font-size:.78rem;opacity:.85"></div>
+    <div id="zc-estado" class="dica" style="margin-top:4px;font-size:.78rem"></div>
+    <div class="lin" style="gap:8px;flex-wrap:wrap;margin-top:4px">
+      <label style="min-width:auto;font-size:.78rem">Soak com mesa fria (min) <input type="number" id="soak-min" min="0" max="60" step="1" style="width:64px" placeholder="auto"></label>
+      <button id="soak-ok" class="ghost">Salvar soak</button>
+      <button id="cal-baixa" class="ghost">Baixar calibração</button>
+      <button id="cal-volta" class="ghost">Restaurar k2_vars.cfg</button>
+      <input type="file" id="cal-arq" accept=".cfg" style="display:none">
+    </div>
     <div id="zclist" class="dica" style="margin-top:6px">offsets salvos: lendo…</div>
 
     <div style="margin-top:14px;border-top:1px solid var(--bd,#30363d);padding-top:12px">
@@ -875,7 +884,8 @@
       <div class="dica" style="margin-top:4px">Desenha um <b>patch de 1ª camada real</b> no centro (material e temperatura reais — reflete a placa de verdade), você ajusta ao vivo e salva na placa. <b>Precisa de filamento carregado</b> (pela tela) e bico quente. O patch anda um pouco a cada redesenho pra cair em mesa limpa.</div>
       <div class="lin" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:8px">
         <label style="min-width:auto;font-size:.7rem;color:var(--mut)">Temp (°C)<br><input type="number" id="zw-temp" value="220" step="5" style="width:72px"></label>
-        <button class="principal" id="zw-start"><i data-ic="target"></i> Começar (home + patch)</button>
+        <label style="min-width:auto;font-size:.7rem;color:var(--mut)">Mesa (°C)<br><input type="number" id="zw-bed" value="60" step="5" style="width:72px"></label>
+        <button class="principal" id="zw-start"><i data-ic="target"></i> Começar (preparar + patch)</button>
         <button class="ghost" id="zw-redraw"><i data-ic="refresh"></i> Redesenhar</button>
         <button class="salvar" id="zw-save"><i data-ic="save"></i> Salvar nesta placa</button>
         <button class="ghost" id="zw-end"><i data-ic="eject"></i> Encerrar</button>
@@ -1347,8 +1357,8 @@ function aplicaStatus(st){
     if (st.toolhead.homed_axes !== undefined)
       $("poshome").textContent = (st.toolhead.homed_axes || "").length < 3 ? "sem home" : "";
   }
+  klipperOk = true;   // aqui o klippy respondeu ready: vale mesmo com uma acao em curso
   if (!ocupado) {
-    klipperOk = true;
     if (!falhaFixa) {
       if (ultimo.idle === "Printing") setStatus("Executando comando...", null, "busy");
       else setStatus("Pronta", "ociosa" + (ultimo.bedT > 0 || ultimo.extT > 0 ? " — aquecedores LIGADOS" : ""), "on");
@@ -2425,6 +2435,7 @@ async function dxcPost(body){
 async function dxcRestart(msg){
   setStatus(msg, "reiniciando o firmware (box.cfg alterado)...", "busy");
   try { await fetch(base + "/printer/firmware_restart", {method:"POST"}); } catch(e){}
+  await new Promise(r => setTimeout(r, 4000));   // o estado ainda diz ready ate o polling ver a queda
   if (await esperaReady(90000)) { setStatus("Pronta", "DXC2 aplicado", "on"); }
   else setStatus("Firmware reiniciando...", "aguarde e atualize", "busy");
   dxcAtualiza();
@@ -3282,7 +3293,7 @@ const PAPEL_PTS = ["center","screw1","screw2","screw3","screw4"];
 let papelFeito = new Set(), papelAtual = null, papelZlive = null;
 // papelZref: Z acertado no Centro (Marcar OK) - os cantos vao a ESSE Z, senao o
 // ajuste fino do Centro nao valeria pra eles. papelMesaQuente: modo do Iniciar.
-let papelZref = null, papelMesaQuente = true;
+let papelZref = null, papelMesaQuente = true, papelComMesh = false;
 // le folha/temperaturas dos inputs (com fallback pros defaults)
 function papelNum(){
   const z = +$("papel-z").value, bed = +$("papel-bed").value, noz = +$("papel-noz").value;
@@ -3307,7 +3318,9 @@ async function papelVai(k){
     // O Z sobe/desce devagar (F300) de proposito: e o toque fino da folha.
     await gcode("G90\nG21\nG1 Z" + PAPEL.sobe + " F300\nG1 X" + c[0] + " Y" + c[1] + " F36000\nG1 Z" + zAlvo + " F300", 3);
     document.querySelectorAll("#papelnav [data-papel]").forEach(b => b.classList.toggle("on", b.dataset.papel === k));
-    $("papeldica").innerHTML = "<b>" + nome + ":</b> " + (PAPEL.dica[k] || PAPEL.dica.canto);
+    $("papeldica").innerHTML = "<b>" + nome + ":</b> " + (papelComMesh
+      ? "MESH LIGADO - não gire os knobs; anote onde a folha prende ou solta em relação ao Centro."
+      : (PAPEL.dica[k] || PAPEL.dica.canto));
     $("papelctl").style.display = "";
     setStatus("Papel: " + nome, "sinta a folha; use o ajuste fino e marque ✓ OK", "on");
   } catch(e){ setStatus("FALHOU: papel", e.message, "err"); logLinha("!! " + e.message); }
@@ -3321,6 +3334,7 @@ async function papelPrep(mesaQuente){
   papelMesaQuente = mesaQuente;
   // mantem progresso parcial restaurado (retomada); sessao completa recomeça
   if (papelFeito.size >= PAPEL_PTS.length) papelFeito = new Set();
+  papelFeito.delete("center");   // referencia nova: o Centro e sempre re-conferido
   papelSalva(); papelProg();
   setStatus("Calibração pela folha", "aquecendo bico " + cfg.noz + "°C" + (mesaQuente ? (" + mesa " + cfg.bed + "°C") : " (mesa fria)") + "...", "busy");
   try {
@@ -3336,9 +3350,11 @@ async function papelPrep(mesaQuente){
     // alinha os fusos motorizados ANTES de nivelar os knobs (senao voce nivela
     // a chapa em cima de um carrier torto) e re-homeia Z ja quente
     setStatus("Calibração pela folha", "alinhando os fusos Z (Z_TILT_ADJUST)...", "busy");
-    await gcode("Z_TILT_ADJUST\nG28 Z", 8);
-    // zera offset + limpa mesh: Z=0 vira o zero real do probe
-    await gcode("SET_GCODE_OFFSET Z=0 MOVE=0\nBED_MESH_CLEAR", 2);
+    await gcode("BED_MESH_CLEAR\nZ_TILT_ADJUST\nG28 Z", 8);
+    // zera offset + limpa mesh: Z=0 vira o zero real do probe. Com "conferir o mesh"
+    // marcado o mesh default fica ligado - mostra o que o print vai fazer (sem knobs)
+    papelComMesh = $("papel-mesh").checked;
+    await gcode("SET_GCODE_OFFSET Z=0 MOVE=0\n" + (papelComMesh ? "BED_MESH_PROFILE LOAD=default" : "BED_MESH_CLEAR"), 2);
     $("papelini").style.display = "none";
     $("papelnav").style.display = "";
     trava(false);
@@ -3356,7 +3372,7 @@ async function papelZreal(){
   const q = await rpc("printer.objects.query", {objects:{toolhead:["position"], gcode_move:["homing_origin"], bed_mesh:["profile_name"]}});
   const off = (((q.status.gcode_move||{}).homing_origin)||[0,0,0])[2] || 0;
   const mesh = ((q.status.bed_mesh||{}).profile_name) || "";
-  if (Math.abs(off) > 0.0005 || mesh !== "")
+  if (Math.abs(off) > 0.0005 || mesh !== (papelComMesh ? "default" : ""))
     throw new Error("estado mudou (offset Z=" + off.toFixed(3) + (mesh ? ", mesh '" + mesh + "' ativo" : "") + ") — o Klipper reiniciou ou um offset salvo foi aplicado. Aperte Iniciar de novo antes de continuar");
   const p = (q.status.toolhead||{}).position;
   if (!Array.isArray(p)) throw new Error("nao consegui ler a posicao do toolhead");
@@ -3479,8 +3495,6 @@ $("papelfim").onclick = async () => {
   } catch(e){ setStatus("FALHOU: encerrar papel", e.message, "err"); logLinha("!! " + e.message); }
   finally { trava(false); }
 };
-$("pidmesa").onclick = () => roda("PID_CALIBRATE HEATER=heater_bed TARGET=60", "PID da mesa @60°C", 25, () => $("salvar").style.display = "");
-$("pidbico").onclick = () => roda("PID_CALIBRATE HEATER=extruder TARGET=220", "PID do bico @220°C", 25, () => $("salvar").style.display = "");
 // SAVE_CONFIG reinicia so o processo do Klipper: os motores guardam estado e o home
 // seguinte pode andar ao contrario. Um FIRMWARE_RESTART depois resolve.
 async function resetaMotores(){
@@ -3921,7 +3935,7 @@ document.querySelectorAll("details.acc").forEach(d => d.addEventListener("toggle
 $("ztilt").onclick = () => {
   if (ocupado || !podeMover()) return;
   nivelMarcaVelho("fusos re-alinhados (Z_TILT) depois desta medição — meça de novo");
-  roda("Z_TILT_ADJUST", "Alinhando os fusos Z", 15, () => leCalib());
+  roda("BED_MESH_CLEAR\nZ_TILT_ADJUST", "Alinhando os fusos Z", 15, () => leCalib());
 };
 // mesh
 $("meshcal").onclick  = () => podeMover() && roda("BED_MESH_CALIBRATE", "Criando mesh da mesa toda", 25, () => { leCalib(); $("salvar").style.display = ""; });
@@ -4022,7 +4036,80 @@ function zcMontaPlacas(){
   if (slugs.indexOf(alvo) >= 0) sel.value = alvo;   // slug sumiu -> cai no primeiro
 }
 zcMontaPlacas();
-$("zc-placa").onchange = () => { try { localStorage.setItem(ZC_LS, $("zc-placa").value); } catch(e){} };
+$("zc-placa").onchange = () => { try { localStorage.setItem(ZC_LS, $("zc-placa").value); } catch(e){} zcEstado(); };
+$("zc-mat").onchange = () => zcEstado();
+// offset que o START_PRINT vai usar na combinacao (material -> default), ou null
+function zcSalvoDe(vars, mat, placa){
+  for (const k of ["zoff_" + mat.toLowerCase() + "_" + placa, "zoff_default_" + placa])
+    if (typeof vars[k] === "number") return vars[k];
+  return null;
+}
+function zcEstado(){
+  if (!zcDispo) { $("zc-estado").textContent = ""; return; }
+  const placa = $("zc-placa").value, mat = $("zc-mat").value, v = zcSalvoDe(zcVars, mat, placa);
+  const soak = typeof zcVars.soak_min === "number" ? zcVars.soak_min + " min" : "auto (5 min com mesa ≥ 80°C)";
+  const f = typeof zcVars.mesh_scale === "number" ? zcVars.mesh_scale : 1;
+  $("zc-estado").innerHTML = (v === null
+      ? '<b style="color:var(--bad)">SEM offset salvo</b> para ' + escHtml(mat) + " + " + escHtml(placaNome(placa))
+      : "offset que vai imprimir: <b>" + (v >= 0 ? "+" : "") + v.toFixed(3) + " mm</b>")
+    + " · mesh ×" + f.toFixed(2) + " · soak " + soak;
+  if (document.activeElement !== $("soak-min")) $("soak-min").value = typeof zcVars.soak_min === "number" ? zcVars.soak_min : "";
+}
+$("soak-ok").onclick = () => {
+  if (ocupado || !zcDispo) return;
+  const t = $("soak-min").value.trim();
+  if (t !== "" && !(+t >= 0 && +t <= 60)) { setStatus("Soak inválido", "use 0 a 60 min, ou vazio para automático", "err"); return; }
+  roda("SAVE_VARIABLE VARIABLE=soak_min VALUE=" + (t === "" ? "None" : +t), "Salvando soak", 1, () => zcLerSalvos());
+};
+$("cal-baixa").onclick = async () => {
+  const dia = new Date().toISOString().slice(0, 10);
+  try {
+    for (const nome of ["k2_vars.cfg", "printer.cfg"]) {   // printer.cfg leva o bloco SAVE_CONFIG
+      const r = await fetch(base + "/server/files/config/" + nome, {cache: "no-store"});
+      if (!r.ok) throw new Error(nome + ": HTTP " + r.status);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = nome.replace(".cfg", "-" + dia + ".cfg");
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+    logLinha("// calibração baixada: k2_vars.cfg e printer.cfg");
+  } catch(e){ setStatus("Falha no backup", e.message, "err"); logLinha("!! backup: " + e.message); }
+};
+// so aceita um k2_vars.cfg de verdade: [Variables] + linhas "nome = valor"
+function calValida(txt){
+  const ls = String(txt).split(/\r?\n/).map(l => l.trim()).filter(l => l && l[0] !== "#");
+  return ls[0] === "[Variables]" && ls.slice(1).every(l => /^[a-z0-9_]+\s*=\s*\S/.test(l));
+}
+async function calEnvia(nome, txt){
+  const fd = new FormData();
+  fd.append("file", new Blob([txt], {type: "text/plain"}), nome);
+  fd.append("root", "config");
+  const r = await fetch(base + "/server/files/upload", {method: "POST", body: fd});
+  if (!r.ok) throw new Error(nome + ": HTTP " + r.status);
+}
+$("cal-volta").onclick = () => { if (!ocupado) $("cal-arq").click(); };
+$("cal-arq").onchange = async () => {
+  const arq = $("cal-arq").files[0];
+  $("cal-arq").value = "";
+  if (!arq || ocupado) return;
+  const txt = await arq.text();
+  if (!calValida(txt)) { setStatus("Arquivo recusado", "não é um k2_vars.cfg", "err"); return; }
+  if (!semImpressao()) return;
+  if (!confirm("Restaurar os offsets, PA e placas de " + arq.name + "?\n\nO atual vai para k2_vars.cfg.antes-restauracao e o Klipper reinicia (FIRMWARE_RESTART).")) return;
+  trava(true);
+  try {
+    const atual = await fetch(base + "/server/files/config/k2_vars.cfg", {cache: "no-store"});
+    if (atual.ok) await calEnvia("k2_vars.cfg.antes-restauracao", await atual.text());
+    await calEnvia("k2_vars.cfg", txt);
+    await fetch(base + "/printer/firmware_restart", {method: "POST"});
+    logLinha("// k2_vars.cfg restaurado - reiniciando o firmware");
+    await new Promise(r => setTimeout(r, 4000));
+    await esperaReady(90000);
+    await zcLerSalvos();
+  } catch(e){ setStatus("Falha ao restaurar", e.message, "err"); logLinha("!! restaurar: " + e.message); }
+  finally { trava(false); }
+};
 // chave = zoff_<material>_<slug>. O material vem do ZC_MATS (token simples, sem
 // "_") e ancora o split: tudo depois do 1o "_" pos-material e o slug (que pode ter
 // "_"). Ancorar no material conhecido evita ambiguidade com slug multi-palavra.
@@ -4142,17 +4229,38 @@ $("pc-min").onclick = () => {
   pcAjustaPadding();
 };
 try { if (localStorage.getItem(PC_LS)) { $("pc").classList.add("min"); $("pc-min").textContent = "▴"; } } catch(e){}
+// valor do mesh no ponto (bilinear na mesh_matrix); null se nao der pra calcular
+function meshNoPonto(m, x, y){
+  const g = m && m.mesh_matrix, a = m && m.mesh_min, b = m && m.mesh_max;
+  if (!g || g.length < 2 || !g[0] || g[0].length < 2 || !a || !b || !(b[0] > a[0]) || !(b[1] > a[1])) return null;
+  const f = (v, lo, hi, n) => Math.min(Math.max((v - lo) / (hi - lo), 0), 1) * (n - 1);
+  const px = f(x, a[0], b[0], g[0].length), py = f(y, a[1], b[1], g.length);
+  const i = Math.min(Math.floor(px), g[0].length - 2), j = Math.min(Math.floor(py), g.length - 2);
+  const dx = px - i, dy = py - j;
+  return (g[j][i]*(1-dx) + g[j][i+1]*dx)*(1-dy) + (g[j+1][i]*(1-dx) + g[j+1][i+1]*dx)*dy;
+}
+// longe do centro o offset absorve o erro local do mesh: devolve o texto do aviso
+function pcAvisoPosicao(pos, mesh){
+  if (!Array.isArray(pos)) return "";
+  const d = Math.hypot(pos[0] - 175, pos[1] - 175);
+  if (!(d > 60)) return "";
+  const z = meshNoPonto(mesh, pos[0], pos[1]);
+  return "\n\nATENÇÃO: o bico está a " + d.toFixed(0) + " mm do centro (X" + pos[0].toFixed(0) + " Y" + pos[1].toFixed(0) + ")"
+    + (z === null ? "" : ", mesh ali = " + (z >= 0 ? "+" : "") + z.toFixed(3) + " mm")
+    + ". Fora do centro o offset absorve o erro local do mesh — prefira ajustar numa peça no centro.";
+}
 $("pc-save").onclick = async () => {
   const c = pcCombo();
   if (!c.ok || !zcDispo) return;
-  let v;
+  let v, aviso = "";
   try {
-    const q = await rpc("printer.objects.query", {objects:{gcode_move:["homing_origin"]}});
+    const q = await rpc("printer.objects.query", {objects:{gcode_move:["homing_origin"], toolhead:["position"], bed_mesh:["mesh_matrix","mesh_min","mesh_max"]}});
     v = +((((q.status.gcode_move || {}).homing_origin) || [0,0,0])[2]);
+    aviso = pcAvisoPosicao((q.status.toolhead || {}).position, q.status.bed_mesh);
   } catch(e){ setStatus("Falha ao ler o offset", e.message, "err"); return; }
   if (!isFinite(v)) return;
   const txt = (v >= 0 ? "+" : "") + v.toFixed(3) + " mm";
-  if (!confirm("Salvar " + txt + " para " + placaNome(c.slug) + " + " + c.mat + "?\n\nAs próximas impressões dessa combinação usam esse valor sozinhas.")) return;
+  if (!confirm("Salvar " + txt + " para " + placaNome(c.slug) + " + " + c.mat + "?\n\nAs próximas impressões dessa combinação usam esse valor sozinhas." + aviso)) return;
   const k = "zoff_" + c.mat.toLowerCase() + "_" + c.slug;
   $("pc-save").disabled = true;
   try {
@@ -4260,6 +4368,7 @@ async function zcLerSalvos(){
           '<button class="ghost" data-zc-ap="' + k + '" style="padding:2px 8px;font-size:.7rem">Aplicar agora</button> ' +
           '<button class="ghost" data-zc-rm="' + k + '" style="padding:2px 8px;font-size:.7rem">Limpar</button></div>').join("")
       : "offsets salvos: nenhum ainda — calibre acima e Salve pra combinação.";
+    zcEstado();
     if (typeof pcRender === "function") pcRender();
     if (typeof purgaRender === "function") purgaRender();
     if (typeof trocaRender === "function") trocaRender();
@@ -4327,15 +4436,37 @@ function zwPatch(){
   g += "G1 E-1 F1800\nG1 Z3 F600\nG90\n";
   return g;
 }
+// mesma preparacao do START_PRINT (mesa, soak, limpeza, Z_TILT, G28 quente, mesh e
+// offset salvo da combinacao) - sem isso o valor salvo nao valia no print
+function zwPreparo(bed, soak, offset, escala, trim){
+  const esc = escala < 1 || trim ? "BED_MESH_SCALE FACTOR=" + escala + " TRIM=\"" + trim + "\"\n" : "";
+  return "M140 S" + bed + "\nM104 S140\nM190 S" + bed + "\n" + (soak > 0 ? "G4 P" + soak * 60000 + "\n" : "")
+    + "M109 S140\nBOX_NOZZLE_CLEAN\nM109 S140\nBED_MESH_CLEAR\nZ_TILT_ADJUST\nM109 S140\nG28 Z\nBED_MESH_CLEAR\n"
+    + "BED_MESH_CALIBRATE\n" + esc + "SET_GCODE_OFFSET Z=" + offset.toFixed(3) + "\n";
+}
 $("zw-start").onclick = async () => {
   if (ocupado) return;
   if (!(await fbNaoImprimindo())) { logLinha("!! Z-offset: impressão em andamento — abortado"); return; }
   const t = parseFloat($("zw-temp").value);
   if (!(t >= 150 && t <= 300)) { logLinha("!! temp inválida (150–300°C)"); return; }
   if (!fbAtivoTnn && !confirm("Nenhum filamento detectado carregado. Carregue pela tela antes.\n\nComeçar mesmo assim?")) return;
+  const bed = parseFloat($("zw-bed").value);
+  if (!(bed >= 0 && bed <= 110)) { logLinha("!! mesa inválida (0–110°C)"); return; }
+  if (!podeMover()) return;
+  let fria = false;
+  try {
+    const q = await rpc("printer.objects.query", {objects:{heater_bed:["temperature"]}});
+    fria = q.status.heater_bed.temperature < bed - 5;
+  } catch(e){ logLinha("!! Z-offset: " + e.message); return; }
+  await zcLerSalvos();
+  const soak = !fria ? 0 : (typeof zcVars.soak_min === "number" ? Math.min(zcVars.soak_min, 60) : (bed >= 80 ? 5 : 0));
+  const off = zcSalvoDe(zcVars, $("zc-mat").value, $("zc-placa").value) || 0;
+  const escala = typeof zcVars.mesh_scale === "number" ? zcVars.mesh_scale : 1;
+  const trim = typeof zcVars.mesh_trim === "string" ? zcVars.mesh_trim.replace(/[^0-9.,-]/g, "") : "";
   const ph = await prefixoHome();
-  if (ph) logLinha("// sem home — G28 antes do patch");
-  roda(ph + "M109 S" + t + "\n" + zwPatch(), "Z-offset: aquecendo + desenhando patch", 8, () => leCalib());
+  if (ph) logLinha("// sem home — G28 antes do preparo");
+  roda(ph + zwPreparo(bed, soak, off, escala, trim) + "M109 S" + t + "\n" + zwPatch(),
+    "Z-offset: preparando como o print + patch", 30 + soak, () => leCalib());
 };
 $("zw-redraw").onclick = () => {
   if (ocupado) return;
@@ -4344,7 +4475,7 @@ $("zw-redraw").onclick = () => {
 $("zw-save").onclick = () => { if (!ocupado) zcSalvar(); };
 $("zw-end").onclick = () => {
   if (ocupado) return;
-  roda("G91\nG1 Z10 F600\nG90\nM104 S0", "Encerrando assistente (bico levantado, aquecedor off)", 3, () => leCalib());
+  roda("G91\nG1 Z10 F600\nG90\nTURN_OFF_HEATERS", "Encerrando assistente (bico levantado, aquecedores off)", 3, () => leCalib());
 };
 // material auto-detectado do slot CARREGADO do CFS (box.T1.filament + same_material);
 // o select continua manual — auto so pre-seleciona quando reconhece. Retry cobre o

@@ -23,7 +23,7 @@ API="https://api.github.com/repos/fluidd-core/fluidd/releases/latest"
 URL="https://github.com/fluidd-core/fluidd/releases/latest/download/fluidd.zip"
 
 # ---------- versao remota (tag) x local (release_info.json do fluidd) ----------
-REMOTA=$(python3 -c "import json,ssl,urllib.request;ctx=ssl._create_unverified_context();print(json.load(urllib.request.urlopen('${API}',context=ctx,timeout=30))['tag_name'])" 2>/dev/null || true)
+REMOTA=$(python3 -c "import json,urllib.request;print(json.load(urllib.request.urlopen('${API}',timeout=30))['tag_name'])" 2>/dev/null || true)
 LOCAL=""
 if [ -f ${DEST}/release_info.json ]; then
     LOCAL=$(python3 -c "import json;print(json.load(open('${DEST}/release_info.json')).get('version',''))" 2>/dev/null || true)
@@ -37,15 +37,9 @@ fi
 # ---------- download ----------
 echo "I: baixando fluidd.zip (${REMOTA:-latest})"
 python3 - "$URL" "$ZIP" << 'PYEOF'
-import socket, ssl, sys, urllib.request
+import socket, sys, urllib.request
 socket.setdefaulttimeout(120)
-url, dest = sys.argv[1], sys.argv[2]
-try:
-    urllib.request.urlretrieve(url, dest)
-except Exception:
-    ctx = ssl._create_unverified_context()
-    with urllib.request.urlopen(url, context=ctx) as r, open(dest, "wb") as f:
-        f.write(r.read())
+urllib.request.urlretrieve(sys.argv[1], sys.argv[2])
 PYEOF
 
 # ---------- extrai num diretorio temporario e valida antes de trocar ----------
@@ -78,4 +72,4 @@ sh ${SCRIPT_DIR}/../nivela_web/install.sh
 /etc/init.d/moonraker restart 2>/dev/null || true
 
 echo "I: fluidd ${REMOTA:-novo} instalado em ${DEST} - http://IP:4408 (Ctrl+F5)"
-echo "I: atualizacoes futuras: aba Machine do Fluidd -> Update (ou k2 update)"
+echo "I: atualizacoes futuras: k2 update"

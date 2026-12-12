@@ -23,6 +23,7 @@ fi
 echo ""
 echo "[1] Firmware detectado: ${FW:-DESCONHECIDO}"
 case "$FW" in
+    1.1.8.*)  echo "    OK - rota da K2 Plus (no-carto-k2.sh), em uso no 1.1.8.0" ;;
     1.1.7.*)  echo "    OK - rota da K2 Plus (no-carto-k2.sh), validada no 1.1.7.0 (ver docs/FIRMWARE-1.1.7.0.md)" ;;
     1.1.6.*)  echo "    OK - rota da K2 Plus (no-carto-k2.sh, adaptado ao 1.1.6.x)" ;;
     1.1.5.2)  echo "    OK - rota principal deste fork (testada)" ;;
@@ -30,7 +31,7 @@ case "$FW" in
     1.1.2.*)  echo "    ATENCAO - firmware 1.1.2.x tem bugs conhecidos (homing invertido)."
               echo "    Recomendado atualizar para 1.1.3.13 ou 1.1.5.2 ANTES de instalar." ;;
     "")       echo "    Nao foi possivel detectar - verifique na tela: Configuracoes > Sobre" ;;
-    *)        echo "    ATENCAO - firmware nao testada pelo repo (testadas: 1.1.5.2, 1.1.6.x, 1.1.7.x)."
+    *)        echo "    ATENCAO - firmware nao testada pelo repo (testadas: 1.1.5.2, 1.1.6.x, 1.1.7.x, 1.1.8.x)."
               echo "    A Creality pode ter mudado paths ou o Klipper embarcado."
               echo "    NAO instale ainda - mande esta saida completa pro Claude"
               echo "    para conferir a compatibilidade primeiro." ;;

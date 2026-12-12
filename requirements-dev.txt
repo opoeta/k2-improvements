@@ -1,0 +1,2 @@
+# so para rodar os testes no PC (a impressora ja tem)
+jinja2

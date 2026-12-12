@@ -1,9 +1,9 @@
 #!/bin/ash
 # ============================================================
 # Instalador k2-improvements SEM Cartographer - K2 Plus (K2 Plus)
-# v3 - FIRMWARE 1.1.6.x / 1.1.7.x (validado no 1.1.7.0)
+# v3 - FIRMWARE 1.1.6.x / 1.1.7.x / 1.1.8.x (validado no 1.1.8.0)
 #
-# No 1.1.6.x e 1.1.7.x a Creality ja embute Moonraker (7125) e Fluidd
+# No 1.1.6.x em diante a Creality ja embute Moonraker (7125) e Fluidd
 # (4408) de fabrica. Por isso esta versao NAO instala:
 #   entware, better-root, better-init, moonraker, fluidd
 # (redundantes ou conflitantes com os servicos stock).
@@ -35,6 +35,18 @@ for M in BOX_START_PRINT BOX_NOZZLE_CLEAN BOX_GO_TO_EXTRUDE_POS z_tilt; do
 done
 echo "    OK - BOX_* e z_tilt presentes"
 
+# Rodizio de backups: ficam os 10 mais novos de cada tipo; os demais vao para
+# backups-antigos/ (nada e apagado).
+arquiva() {
+    ( cd "$1" 2>/dev/null || exit 0
+      ls -t $2 2>/dev/null | tail -n +11 | while read -r F; do
+          mkdir -p backups-antigos && mv -f "$F" backups-antigos/
+      done ) || true
+}
+arquiva "$CFG" 'printer-2*.cfg'
+arquiva "$CFG" 'box.cfg.bak*'
+arquiva /mnt/UDISK 'backup-config-*.tar.gz'
+
 # ---------- 1. Symlinks de compatibilidade ----------
 # No 1.1.6.x/1.1.7.x /root vem vazio; os install.sh esperam ~/printer_data
 # e ~/klipper (layout que o better-root criava nos firmwares antigos).
@@ -46,7 +58,11 @@ ls -la /root/
 # ---------- 2. Features (cada install reinicia o klipper) ----------
 # Cada passo reinicia so o processo do Klipper; sem o FIRMWARE_RESTART o proximo
 # home pode andar ao contrario. Roda tambem se um passo falhar no meio (set -e).
+# Os install.sh pulam o reinicio proprio (K2_NO_RESTART); um so no fim carrega tudo.
+export K2_NO_RESTART=1
 reset_final() {
+    echo "==> Reiniciando o Klipper (uma vez)..."
+    /etc/init.d/klipper restart || true
     echo "==> FIRMWARE_RESTART final..."
     sleep 15
     python3 ${SCRIPT_DIR}/scripts/mcu_reset.py || echo "W: DESLIGUE e religue na chave antes de qualquer home."
@@ -111,7 +127,7 @@ reset_final
 
 echo ""
 echo "============================================"
-echo " Instalacao concluida! (firmware 1.1.6.x / 1.1.7.x)"
+echo " Instalacao concluida! (firmware 1.1.6.x a 1.1.8.x)"
 echo " Fluidd stock: http://$(ip route get 1 2>/dev/null | awk '{print $7; exit}'):4408"
 echo ""
 echo " Instalado: SCREWS_TILT_CALCULATE, START_PRINT,"

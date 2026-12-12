@@ -45,4 +45,4 @@ else
     echo "I: [save_variables] instalado (Z-offset por placa+material persistente)"
 fi
 
-/etc/init.d/klipper restart
+[ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart

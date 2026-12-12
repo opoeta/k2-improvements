@@ -45,7 +45,7 @@ fi
 
 # 4. so reinicia o Klipper se algo mudou de fato
 if [ "$MUDOU" = "1" ]; then
-    /etc/init.d/klipper restart
+    [ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart
     echo "I: [mmu] desinstalado - CFS agora e o Filament Box da Central"
 else
     echo "I: [mmu] ja estava removido - nada a fazer"

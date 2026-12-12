@@ -12,7 +12,7 @@ set -e
 if [ "$RC" -eq 0 ] || [ "$RC" -eq 2 ]; then
     rm -f ~/klipper/klippy/webhooks.pyc ~/klipper/klippy/__pycache__/webhooks.*.pyc 2>/dev/null || true
     echo "I: abort_homing aplicado (RC=$RC) - reiniciando klipper"
-    /etc/init.d/klipper restart
+    [ -n "${K2_NO_RESTART:-}" ] || /etc/init.d/klipper restart
 else
     echo "W: abort_homing NAO aplicado (RC=$RC) - webhooks.py inalterado, seguindo"
 fi

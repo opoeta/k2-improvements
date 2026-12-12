@@ -2,8 +2,12 @@
 """python3 test_dxc2.py - renderiza as macros com o jinja2 do Klipper (delimitadores { })."""
 import os
 import re
+import sys
 
-import jinja2
+try:
+    import jinja2
+except ImportError:
+    sys.exit("falta jinja2: pip install -r requirements-dev.txt")
 
 CFG = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dxc2.cfg"), encoding="utf-8").read()
 ENV = jinja2.Environment("{%", "%}", "{", "}")
