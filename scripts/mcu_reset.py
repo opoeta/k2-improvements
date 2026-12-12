@@ -29,6 +29,11 @@ def main(base="http://127.0.0.1:7125", espera=180, pausa=3):
             if q.get("status", {}).get("motor_control", {}).get("motor_ready"):
                 break
         time.sleep(pausa)
+    # alguem comecou um print durante a instalacao: resetar agora mataria a peca
+    estado = _get(base, "/printer/objects/query?print_stats=state")
+    if estado.get("status", {}).get("print_stats", {}).get("state") in ("printing", "paused"):
+        print("W: impressao em andamento - FIRMWARE_RESTART nao enviado")
+        return 1
     # no estouro do tempo reseta do mesmo jeito: e o que recupera os motores
     try:
         req = urllib.request.Request(base + "/printer/firmware_restart", data=b"", method="POST")

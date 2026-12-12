@@ -147,6 +147,12 @@ class K2Features:
         if action not in ("enable", "disable"):
             raise self.server.error("action invalida (enable|disable)", 400)
         feat = FEATURES[key]
+        # trocar .py e reiniciar o Klipper mata o print; qualquer POST na LAN chegava
+        # aqui. Klippy fora do ar = {} -> segue (e o caminho de DESATIVAR o que quebrou).
+        kapis = self.server.lookup_component("klippy_apis")
+        status = await kapis.query_objects({"print_stats": ["state"]}, default={})
+        if status.get("print_stats", {}).get("state") in ("printing", "paused"):
+            raise self.server.error("ha uma impressao em andamento ou pausada", 409)
         try:
             if action == "enable":
                 self._enable(feat)

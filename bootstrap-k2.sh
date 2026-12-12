@@ -23,6 +23,15 @@ URL="https://github.com/${REPO}/archive/refs/heads/main.tar.gz"
 DEST=/mnt/UDISK/k2-improvements
 TGZ=/mnt/UDISK/k2imp-k2.tar.gz
 
+if [ "$MODO" = "install" ]; then
+    # Nao mexe na impressora no meio de um print: os passos reiniciam o Klipper.
+    # Moonraker fora do ar = segue (e justamente quando se precisa reinstalar).
+    if python3 -c "import json,sys,urllib.request;s=json.load(urllib.request.urlopen('http://127.0.0.1:7125/printer/objects/query?print_stats=state',timeout=5))['result']['status']['print_stats']['state'];sys.exit(0 if s in ('printing','paused') else 1)" 2>/dev/null; then
+        echo "E: ha uma impressao em andamento ou pausada. Termine ou cancele antes de atualizar."
+        exit 1
+    fi
+fi
+
 echo "==> Baixando ${URL}"
 
 baixar() {
@@ -60,10 +69,14 @@ if ! baixar; then
 fi
 
 echo "==> Extraindo em ${DEST}"
-rm -rf "$DEST" "$DEST.tmp"
+# So apaga a instalacao atual DEPOIS de extrair inteiro: os cfgs do Klipper sao
+# links pra dentro dela, e um tarball truncado deixava a impressora sem subir.
+rm -rf "$DEST.tmp"
 mkdir -p "$DEST.tmp"
 tar xzf "$TGZ" -C "$DEST.tmp"
 # o tarball do GitHub extrai como <repo>-main/
+[ -f "$DEST.tmp"/*/no-carto-k2.sh ] || { echo "E: pacote incompleto - nada foi apagado."; exit 1; }
+rm -rf "$DEST"
 mv "$DEST.tmp"/*/ "$DEST"
 rm -rf "$DEST.tmp" "$TGZ"
 chmod +x "$DEST"/*.sh 2>/dev/null || true

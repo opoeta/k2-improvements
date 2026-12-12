@@ -44,6 +44,15 @@ WHITELIST: List[str] = [
     "Tn_retrude", "buffer_empty_len",
     "check_cut_pos_x_max", "check_cut_pos_x_min", "Tn_extrude_temp",
 ]
+# faixa aceita por chave (um erro de digitacao, -95 no lugar de -9.5, ia direto
+# pro box.cfg + FIRMWARE_RESTART). A Central tem a mesma tabela (DXC_FAIXAS).
+FAIXAS: Dict[str, tuple] = {
+    "Tn_retrude": (-60.0, 0.0),
+    "buffer_empty_len": (0.0, 60.0),
+    "check_cut_pos_x_max": (-12.0, 0.0),
+    "check_cut_pos_x_min": (-15.0, 0.0),
+    "Tn_extrude_temp": (170.0, 300.0),
+}
 # perfil DXC2 (referencia Tinman; ajuste fino ao vivo depois). So as chaves aqui
 # sao trocadas no ATIVAR; o resto do [box] fica intacto.
 DXC2_PROFILE: Dict[str, str] = {
@@ -194,6 +203,10 @@ class K2Dxc2:
             raise self.server.error("key fora da whitelist", 400)
         if not re.match(r"^-?\d+(\.\d+)?$", value):
             raise self.server.error("value invalido (numero)", 400)
+        minimo, maximo = FAIXAS[key]
+        if not minimo <= float(value) <= maximo:
+            raise self.server.error(
+                "%s fora da faixa (%g a %g)" % (key, minimo, maximo), 400)
         if not os.path.isfile(BOX_CFG):
             raise self.server.error("box.cfg nao encontrado", 404)
         with open(BOX_CFG, "r") as f:

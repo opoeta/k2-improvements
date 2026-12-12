@@ -17,6 +17,13 @@ set -e
 SCRIPT_DIR=$(readlink -f $(dirname ${0}))
 CFG=/mnt/UDISK/printer_data/config
 
+# Nao mexe na impressora no meio de um print: os passos reiniciam o Klipper.
+# Moonraker fora do ar = segue (e justamente quando se precisa reinstalar).
+if python3 -c "import json,sys,urllib.request;s=json.load(urllib.request.urlopen('http://127.0.0.1:7125/printer/objects/query?print_stats=state',timeout=5))['result']['status']['print_stats']['state'];sys.exit(0 if s in ('printing','paused') else 1)" 2>/dev/null; then
+    echo "E: ha uma impressao em andamento ou pausada. Termine ou cancele antes de atualizar."
+    exit 1
+fi
+
 # ---------- 0. Sanidade: dependencias stock das macros ----------
 echo "==> Verificando macros stock exigidas pelo START_PRINT..."
 for M in BOX_START_PRINT BOX_NOZZLE_CLEAN BOX_GO_TO_EXTRUDE_POS z_tilt; do
@@ -37,6 +44,16 @@ echo "==> Criando symlinks de compatibilidade em /root..."
 ls -la /root/
 
 # ---------- 2. Features (cada install reinicia o klipper) ----------
+# Cada passo reinicia so o processo do Klipper; sem o FIRMWARE_RESTART o proximo
+# home pode andar ao contrario. Roda tambem se um passo falhar no meio (set -e).
+reset_final() {
+    echo "==> FIRMWARE_RESTART final..."
+    sleep 15
+    python3 ${SCRIPT_DIR}/scripts/mcu_reset.py || echo "W: DESLIGUE e religue na chave antes de qualquer home."
+}
+trap reset_final EXIT
+trap 'exit 1' INT TERM HUP
+
 run_step() {
     echo ""
     echo "============================================"
@@ -89,11 +106,8 @@ run_step dxc2               features/dxc2/install.sh
 run_step kamp               features/kamp-adaptive-purge/install.sh
 
 # ---------- Reset dos motores/MCU ----------
-# Os passos acima reiniciam so o processo do Klipper; sem isto o proximo home pode
-# andar ao contrario. Nao aborta a instalacao se falhar.
-echo "==> FIRMWARE_RESTART final..."
-sleep 15
-python3 ${SCRIPT_DIR}/scripts/mcu_reset.py || echo "W: DESLIGUE e religue na chave antes de qualquer home."
+trap - EXIT INT TERM HUP
+reset_final
 
 echo ""
 echo "============================================"
