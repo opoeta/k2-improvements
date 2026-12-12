@@ -923,11 +923,14 @@
       <button id="patower"><i data-ic="ruler"></i> Torre de PA (TUNING_TOWER)</button>
     </div>
 
-    <div class="dica" style="margin-top:14px"><b>Validar PA (linhas + V na mesma placa).</b> Só libera depois de <b>Medir PA</b>. Envia um <b>job para a tela da impressora</b> (START_PRINT: mesh adaptativo, Z-offset salvo, purga e carga do slot) que imprime, em volta do valor medido, as <b>linhas</b> (lento/rápido) e os <b>V</b> (canto a 100 mm/s), cada um com o PA ao lado. No fim <b>volta à calha e retrai o filamento para o CFS</b>. Uns <b>30 min</b>. Se sensor, linha e V caírem a até <b>0,006</b> um do outro, o valor está confirmado.</div>
+    <div class="dica" style="margin-top:14px"><b>Validar PA (linhas + padrão do Orca, na mesma placa).</b> Só libera depois de <b>Medir PA</b>. Envia um <b>job para a tela da impressora</b> (START_PRINT: mesh adaptativo, Z-offset salvo, purga e carga do slot) que imprime os dois métodos do <b>Calibração → Pressure Advance do OrcaSlicer</b>. À esquerda, as <b>linhas</b> (lento, rápido, lento): 51 linhas de 0 a 0,1, de baixo para cima, número a cada duas. À direita, o <b>padrão</b>: chevrons de 3 paredes em 4 camadas, um PA por chevron (de 0,002 em 0,002 em volta do valor medido), com os números na aba (PA, fluxo e aceleração). No fim <b>volta à calha e retrai o filamento para o CFS</b>. Uns <b>15 min</b>. Nas linhas, escolha a mais uniforme (sem engrossar nem falhar na troca de velocidade). No padrão, olhe o chevron de <b>cantos mais nítidos e linhas mais uniformes</b>: o número acima dele (um sim, um não) é o PA; entre dois números, a média. Se cair a até <b>0,006</b> do sensor, o valor está confirmado.</div>
     <div class="lin" style="gap:10px;flex-wrap:wrap">
       <label style="min-width:auto">Mesa °C <input type="number" id="pav-bed" value="50" step="5" min="0" max="110" style="width:56px"></label>
       <label style="min-width:auto">Bico °C <input type="number" id="pav-noz" value="215" step="5" min="190" max="260" style="width:60px"></label>
       <label style="min-width:auto">Placa <input type="text" id="pav-placa" value="High Temp Plate" style="width:130px"></label>
+      <label style="min-width:auto">Vel. mm/s <input type="number" id="pav-vel" value="180" step="10" min="60" max="250" style="width:56px"></label>
+      <label style="min-width:auto">Acel. <input type="number" id="pav-acc" value="10000" step="1000" min="1000" max="20000" style="width:62px"></label>
+      <label style="min-width:auto">Fluxo <input type="number" id="pav-flow" value="0.96" step="0.01" min="0.8" max="1.1" style="width:54px"></label>
       <button id="pav-go" class="principal" disabled><i data-ic="gauge"></i> Validar PA</button>
     </div>
     <div id="pav-res" class="dica" style="margin-top:6px">Meça o PA primeiro (<b>Medir PA</b>, acima).</div>
@@ -4580,9 +4583,8 @@ $("pac-stop").onclick = () => { paParar = true; $("pac-stop").disabled = true; }
 
 // ---------- VALIDAR PA: linhas + V na mesma placa, em volta do PA medido pelo sensor ----------
 // So libera depois de Medir PA (o valor fica no localStorage: o Ctrl+F5 nao o perde).
-// Linhas = o teste de linha de cima (passo 0,002, 13 linhas = medido +-0,012); V = chevron triplo a
-// 100 mm/s com o canto agudo (PA baixo = bolha no canto, alto = canto fino/aberto), 7 valores no
-// mesmo intervalo (passo 0,004, casam com as linhas 0,2,4...). Tudo em 1 camada de 0,2 mm.
+// Imprime os dois testes do Orca: 51 linhas (PA 0 a 0,1) e 13 chevrons (medido +-0,012), com uma
+// seta em cada um marcando o valor medido pelo bico.
 const PAV_LS = "k2_pa_medido";
 let paMedido = null;
 function paValFaixa(c){ return {ini: Math.max(0, Math.round((c - 0.012) * 1000) / 1000), passo: 0.002, n: 13}; }
@@ -4598,31 +4600,212 @@ try {
   const guardado = JSON.parse(localStorage.getItem(PAV_LS) || "null");
   if (guardado && typeof guardado.pa === "number" && guardado.pa >= 0 && guardado.pa <= 1) paValLiga(guardado.pa, false);
 } catch(e){}
-function paVGcode(o){   // o = {z, ini, passo, n}; devolve o gcode dos V (a cabeca chega aqui retraida e no alto)
-  const EPM = 0.05679, W = 22, H = 12, DY = 2.2, SEP = 26, X0 = 100, Y0 = 152, NV = 7, PASSO_V = 0.004;
-  const g = ["G90", "M83", "M106 S0"];
-  let retraido = true;
-  const viaja = (x, y) => {
-    if (!retraido) g.push("G1 E-1.2 F2400");
-    g.push("G1 Z" + (o.z + 0.6).toFixed(2) + " F1200", "G0 X" + x.toFixed(2) + " Y" + y.toFixed(2) + " F20000",
-           "G1 Z" + o.z.toFixed(2) + " F1200", "G1 E1.2 F2400");
-    retraido = false;
+// Padrao de PA do Orca (porte fiel de CalibPressureAdvancePattern::generate_custom_gcodes, libslic3r/calib.cpp):
+// moldura + aba com os numeros + chevrons (3 paredes) que se repetem nas 4 camadas, um PA por chevron.
+// Na mesma placa, a esquerda: o metodo de LINHAS do Orca (CalibPressureAdvanceLine::print_pa_lines), com a faixa
+// padrao dele (0 a 0,1 de 0,002 em 0,002 = 51 linhas).
+// o = {ini, passo, n, vel (mm/s), accel, flow, cx, cy, marca (PA medido)}; devolve {gcode, bbox, flowVal, ...}.
+// Largura/altura seguem a "SuggestedConfigCalibPAPattern" do Orca (linha 112,5%, 1a camada 140% do bico).
+function paPadraoGcode(o){
+  const R = d => d * Math.PI / 180, fx = v => v.toFixed(3);
+  const WALLS = 3, SIDE = 30, ANG = 90, PSP = 2, PADH = 1, PADV = 1, NL = 4, DLEN = 2, DGAP = 1, MAXN = 5, ENC = 1 / 3;
+  const NOZ = 0.4, lw = NOZ * 1.125, lw1 = NOZ * 1.4, h = 0.2, h1 = 0.2, FD = 1.75, RETR = 0.9, ZHOP = 0.4;
+  const V1 = 30, FTRAV = 20000, n = o.n, pa = j => o.ini + j * o.passo;
+  const spc = (w, hh) => w - hh * (1 - Math.PI / 4);
+  const lsp = spc(lw, h), lsp1 = spc(lw1, h1), lspa = lsp / Math.sin(R(ANG) / 2);
+  const epm = (w, hh) => hh * spc(w, hh) * o.flow / (Math.PI * (FD / 2) ** 2);
+  const num = (v, p) => String(Number(p ? v.toPrecision(v >= 1000 ? p : p - 1) : v.toPrecision(6)));   // std::ostream com setprecision
+  let maxLen = num(o.accel).length;
+  for (let j = 0; j < n; j += 2) maxLen = Math.max(maxLen, num(pa(j)).length);
+  maxLen = Math.min(maxLen, MAXN);
+  const numH = maxLen * DLEN + (maxLen - 1) * DGAP, shift = (WALLS - 1) * lsp1 + lw1 + PADH;
+  const sizeX = n * ((WALLS - 1) * lspa) + (n - 1) * (PSP + lw) + Math.cos(R(ANG) / 2) * SIDE + lsp1 * WALLS;
+  const printX = sizeX + shift, frameY = Math.sin(R(ANG) / 2) * SIDE * 2;
+  const sizeY = frameY + numH + PADV * 2 + lw1;
+  const LLW = NOZ * 1.5, SPY = 3.5, SHORT = 20, LONG = 40, GAP = 8;             // linhas
+  const LN = 51, lpa = i => i * 0.002;                                           // faixa padrao do Orca: 0 a 0,1
+  const lineW = SHORT * 2 + LONG + LLW + 24, lineH = (LN + 1) * SPY;
+  const fast = Math.floor(Math.min(o.vel, 15 / (h1 * spc(LLW, h1))));             // teto: 15 mm3/s
+  const slow = Math.max(10, fast / 10);
+  const lx = o.cx - (lineW + GAP + printX) / 2, ly = o.cy - lineH / 2 + SPY;
+  const sx = lx + lineW + GAP, sy = o.cy - sizeY / 2;
+  const glyphLen = lw + 2 * DLEN;
+  const glyphX = j => sx + shift + j * (WALLS - 1) * lspa + j * lw + j * PSP + WALLS * lspa / 2 - glyphLen / 2;
+  const flowVal = o.vel * h * spc(lw, h) * o.flow;
+
+  const g = []; let last = [0, 0];
+  const toZ = z => g.push("G1 Z" + z.toFixed(3) + " F1200");
+  const moveTo = (x, y, z, lh) => {                        // retrai, (z-hop), viaja, desce, desretrai
+    g.push("G1 E-" + RETR + " F2400");
+    if (z > 1e-9 && lh >= 0) { toZ(z); g.push("G0 X" + fx(x) + " Y" + fx(y) + " F" + FTRAV); toZ(lh); }
+    else g.push("G0 X" + fx(x) + " Y" + fx(y) + " F" + FTRAV);
+    g.push("G1 E" + RETR + " F2400");
+    last = [x, y];
   };
-  const arm = Math.hypot(W / 2, H) * EPM;
-  for (let i = 0; i < NV; i++) {
-    const pa = o.ini + i * PASSO_V, x0 = X0 + i * SEP;
-    g.push("SET_PRESSURE_ADVANCE ADVANCE=" + pa.toFixed(4));
-    for (let k = 0; k < 3; k++) {                 // 3 V encaixados, 2,2 mm de passo em Y
-      const yb = Y0 + k * DY;
-      viaja(x0, yb + H);
-      g.push("G1 X" + (x0 + W / 2).toFixed(2) + " Y" + yb.toFixed(2) + " E" + arm.toFixed(4) + " F6000",
-             "G1 X" + (x0 + W).toFixed(2) + " Y" + (yb + H).toFixed(2) + " E" + arm.toFixed(4) + " F6000");
+  const ext = (x, y, de, f) => g.push("G1 X" + fx(x) + " Y" + fx(y) + " E" + de.toFixed(5) + " F" + f);
+  const drawLine = (x, y, w, hh, f) => { ext(x, y, epm(w, hh) * Math.hypot(x - last[0], y - last[1]), f); last = [x, y]; };
+
+  // Digito de 2x4 mm. ltr=false: Bottom_To_Top (o do padrao, texto cresce em +Y); ltr=true: Left_To_Right (linhas).
+  const digit = (x0, y0, c, e, ltr, F) => {
+    const L = DLEN, gap = (ltr ? NOZ : lw) / 2, dE = e * L, ex = (p, k) => ext(p[0], p[1], k, F), mv = p => moveTo(p[0], p[1], 0, -1);
+    const P = (u, v) => ltr ? [x0 + v, y0 - u] : [x0 + u, y0 + v];
+    const p0 = P(0, 0), p05 = P(0, L / 2), p1 = P(0, L), p2 = P(L, L), p3 = P(L, 0), p4 = P(2 * L, 0), p45 = P(2 * L, L / 2), p5 = P(2 * L, L);
+    const gp03 = P(gap, 0), gp23 = ltr ? [x0 + L - gap, y0 - L] : [x0 + L, y0 + L + gap];
+    switch (c) {
+      case "0": mv(p0); ex(p1, dE); ex(p5, 2 * dE); ex(p4, dE); ex(gp03, 2 * dE); break;
+      case "1": mv(p05); ex(p45, 2 * dE); break;
+      case "2": mv(p0); ex(p1, dE); ex(p2, dE); ex(p3, dE); ex(p4, dE); ex(p5, dE); break;
+      case "3": mv(p0); ex(p1, dE); ex(p5, 2 * dE); ex(p4, dE); mv(gp23); ex(p3, dE); break;
+      case "4": mv(p0); ex(p3, dE); ex(p2, dE); mv(p1); ex(p5, 2 * dE); break;
+      case "5": mv(p1); ex(p0, dE); ex(p3, dE); ex(p2, dE); ex(p5, dE); ex(p4, dE); break;
+      case "6": mv(p1); ex(p0, dE); ex(p4, 2 * dE); ex(p5, dE); ex(p2, dE); ex(p3, dE); break;
+      case "7": mv(p0); ex(p1, dE); ex(p5, 2 * dE); break;
+      case "8": mv(p2); ex(p3, dE); ex(p4, dE); ex(p5, dE); ex(p1, 2 * dE); ex(p0, dE); ex(p3, dE); break;
+      case "9": mv(p5); ex(p1, 2 * dE); ex(p0, dE); ex(p3, dE); ex(p2, dE); break;
+      case ".": mv(p45); ex(P(1.5 * L, L / 2), dE); break;
     }
-    viaja(x0 + 4, Y0 - 8);
-    g.push.apply(g, paNumero(pa.toFixed(3), x0 + 4, Y0 - 8, EPM));
+  };
+  const number = (x0, y0, v, nlen) => {
+    const s = num(v, nlen), e = epm(lw, h);
+    for (let i = 0; i < s.length && i < nlen; i++) digit(x0, y0 + i * (DLEN + DGAP), s[i], e, false, V1 * 60);
+  };
+
+  // Caixa com perimetros concentricos (+ preenchimento diagonal de 45 graus quando a.filled).
+  const box = (minx, miny, bx, by, a) => {
+    let x = minx, y = miny; const maxx = minx + bx, maxy = miny + by, s45r = Math.sin(R(45));
+    const sp = spc(a.lw, a.hh), F = a.F;
+    const maxP = Math.trunc(Math.min(Math.floor(bx * s45r) / (sp / s45r), Math.floor(by * s45r) / (sp / s45r)));
+    const per = Math.min(a.per, maxP);
+    moveTo(minx, miny, 0, -1);
+    for (let i = 0; i < per; i++) {
+      if (i !== 0) { x += sp; y += sp; moveTo(x, y, 0, -1); }
+      y += by - i * sp * 2; drawLine(x, y, a.lw, a.hh, F);
+      x += bx - i * sp * 2; drawLine(x, y, a.lw, a.hh, F);
+      y -= by - i * sp * 2; drawLine(x, y, a.lw, a.hh, F);
+      x -= bx - i * sp * 2; drawLine(x, y, a.lw, a.hh, F);
+    }
+    if (!a.filled) return;
+    const s45 = sp / s45r, bm = sp * (per - 1) + a.lw * (1 - ENC);
+    const xmin = minx + bm, xmax = maxx - bm, ymin = miny + bm, ymax = maxy - bm;
+    const xc = Math.floor((xmax - xmin) / s45), yc = Math.floor((ymax - ymin) / s45);
+    let xr = (xmax - xmin) % s45, yr = (ymax - ymin) % s45;
+    x = xmin; y = ymin; moveTo(x, y, 0, -1);
+    const tot = xc + yc + (xr + yr >= s45 ? 1 : 0);
+    for (let i = 0; i < tot; i++) {
+      if (i < Math.min(xc, yc)) {
+        if (i % 2 === 0) { x += s45; y = ymin; moveTo(x, y, 0, -1); y += x - xmin; x = xmin; drawLine(x, y, a.lw, a.hh, F); }
+        else { y += s45; x = xmin; moveTo(x, y, 0, -1); x += y - ymin; y = ymin; drawLine(x, y, a.lw, a.hh, F); }
+      } else if (i < Math.max(xc, yc)) {
+        if (xc > yc) {
+          if (i % 2 === 0) { x += s45; y = ymin; moveTo(x, y, 0, -1); x -= ymax - ymin; y = ymax; drawLine(x, y, a.lw, a.hh, F); }
+          else {
+            if (i === yc) { x += s45 - yr; yr = 0; } else x += s45;
+            y = ymax; moveTo(x, y, 0, -1); x += ymax - ymin; y = ymin; drawLine(x, y, a.lw, a.hh, F);
+          }
+        } else {
+          if (i % 2 === 0) {
+            x = xmax; if (i === xc) { y += s45 - xr; xr = 0; } else y += s45;
+            moveTo(x, y, 0, -1); x = xmin; y += xmax - xmin; drawLine(x, y, a.lw, a.hh, F);
+          } else { x = xmin; y += s45; moveTo(x, y, 0, -1); x = xmax; y -= xmax - xmin; drawLine(x, y, a.lw, a.hh, F); }
+        }
+      } else if (i % 2 === 0) {
+        x = xmax; if (i === xc) y += s45 - xr; else y += s45;
+        moveTo(x, y, 0, -1); x -= ymax - y; y = ymax; drawLine(x, y, a.lw, a.hh, F);
+      } else {
+        if (i === yc) x += s45 - yr; else x += s45;
+        y = ymax; moveTo(x, y, 0, -1); y -= xmax - x; x = xmax; drawLine(x, y, a.lw, a.hh, F);
+      }
+    }
+  };
+
+  const setPA = v => g.push("SET_PRESSURE_ADVANCE ADVANCE=" + v.toFixed(4));
+  // Seta cheia que marca o valor medido pelo bico (o.marca): ponta em (x,y), corpo para (ux,uy); 1 camada.
+  const seta = (x, y, ux, uy, F) => {
+    const w = NOZ * 1.5, sp = spc(w, h1), L = 6, B = 2.2;
+    for (let k = -3; k <= 3; k++) {
+      const off = k * sp, len = L * (1 - Math.abs(off) / B);
+      moveTo(x + ux * L - uy * off, y + uy * L + ux * off, 0, -1);
+      drawLine(x + ux * (L - len) - uy * off, y + uy * (L - len) + ux * off, w, h1, F);
+    }
+  };
+  // ---- linhas: lento 20 mm, rapido 40 mm, lento 20 mm; uma linha por PA, numeros a cada duas ----
+  const eL = epm(LLW, h1), Fs = Math.round(slow * 60), Fq = Math.round(fast * 60);
+  const x1 = lx + SHORT, x2 = x1 + LONG, x3 = x2 + SHORT, yTop = ly + LN * SPY;
+  g.push("; linhas de PA (porte do OrcaSlicer calib.cpp)", ";LAYER_CHANGE", ";Z:" + h1.toFixed(2), "M204 S" + o.accel);
+  setPA(0);
+  moveTo(lx, yTop, 0, -1);
+  toZ(h1);
+  ext(lx, ly, eL * SPY * LN * 1.2, Fs);                        // ancora esquerda
+  for (let i = 0; i < LN; i++) {
+    const y = ly + i * SPY;
+    setPA(lpa(i));
+    moveTo(lx, y, 0, -1);
+    ext(x1, y, eL * SHORT, Fs); ext(x2, y, eL * LONG, Fq); ext(x3, y, eL * SHORT, Fs);
+    if (i === 0) { setPA(0); ext(x3, yTop, eL * SPY * LN * 1.2, Fs); }   // ancora direita
   }
-  g.push("G1 E-1.2 F2400", "G1 Z" + (o.z + 5).toFixed(2) + " F600");
-  return g.join("\n");
+  setPA(0);
+  const bx0 = x3 + LLW;
+  box(bx0, ly - SPY, (DLEN + DGAP) * 8, (LN + 1) * SPY, {filled: true, per: 2, hh: h1, lw: LLW, F: Fq});
+  if (o.marca != null) seta(bx0 + (DLEN + DGAP) * 8, ly + o.marca / 0.002 * SPY, 1, 0, V1 * 60);   // ao lado dos numeros das linhas
+  toZ(h1 * 2);
+  for (let i = 0; i < LN; i += 2) {
+    const t = num(lpa(i), MAXN);
+    for (let k = 0; k < t.length && k < MAXN; k++) digit(bx0 + 3 + LLW + k * (DLEN + DGAP), ly + i * SPY + SPY / 2, t[k], epm(NOZ, h1), true, 3600);
+  }
+  toZ(2);                                                      // sobe antes de cruzar as linhas
+
+  g.push("; start pressure advance pattern (porte do OrcaSlicer calib.cpp)");
+  moveTo(sx, sy, 0, -1);
+  toZ(h1);
+  setPA(pa(0));
+  const a1 = {filled: false, per: WALLS, hh: h1, lw: lw1, F: V1 * 60};
+  box(sx, sy, printX, frameY, a1);
+  box(sx, sy + frameY + lsp1, printX, numH + lsp1 + PADV * 2, Object.assign({}, a1, {filled: true}));
+  // no padrao a seta fica embaixo da moldura, apontando para o chevron do valor medido
+  if (o.marca != null) seta(sx + shift + (o.marca - o.ini) / o.passo * ((WALLS - 1) * lspa + PSP + lw) + lspa, sy, 0, -1, V1 * 60);
+
+  const vF = o.vel * 60;
+  for (let i = 0; i < NL; i++) {
+    const lz = h1 + i * h, hop = lz + ZHOP;
+    g.push(";LAYER_CHANGE", ";Z:" + lz.toFixed(2));
+    if (i > 0) toZ(lz);
+    if (i === 1) {
+      g.push("M106 S255", "M204 S" + o.accel);
+      setPA(pa(0));
+      const ny = sy + frameY + PADV + lw;
+      for (let j = 0; j < n; j += 2) number(glyphX(j), ny, pa(j), maxLen);
+      number(glyphX(n + 2), ny, flowVal, maxLen);
+      number(glyphX(n + 4), ny, o.accel, maxLen);
+    }
+    let tx = sx + shift, ty = sy, side = SIDE;
+    if (i === 0) {
+      const shrink = (lsp1 * (WALLS - 1) + lw1 * (1 - ENC)) / Math.sin(R(ANG) / 2);
+      side = SIDE - shrink; tx += shrink * Math.sin(R(90) - R(ANG) / 2); ty += lsp1 * (WALLS - 1) + lw1 * (1 - ENC);
+    } else {   // linha de truque (um pouco mais lenta) para o firmware reaplicar aceleracao e fluxo
+      g.push("M204 S" + Math.max(1, o.accel - 1));
+      moveTo(sx, sy, hop, lz);
+      drawLine(sx, sy + frameY, lw, h, Math.max(1, o.vel - 1) * 60);
+      g.push("M204 S" + o.accel);
+    }
+    const ix = tx, iy = ty;
+    moveTo(tx, ty, hop, lz);
+    for (let j = 0; j < n; j++) {
+      setPA(pa(j));
+      for (let k = 0; k < WALLS; k++) {
+        const f = i === 0 ? V1 * 60 : vF, hh = i === 0 ? h1 : h;
+        tx += Math.cos(R(ANG) / 2) * side; ty += Math.sin(R(ANG) / 2) * side; drawLine(tx, ty, lw, hh, f);
+        tx -= Math.cos(R(ANG) / 2) * side; ty += Math.sin(R(ANG) / 2) * side; drawLine(tx, ty, lw, hh, f);
+        ty = iy;
+        if (k !== WALLS - 1) { tx += lspa; moveTo(tx, ty, hop, lz); }
+        else if (j !== n - 1) { tx += PSP + lw; moveTo(tx, ty, hop, lz); }
+        else if (i !== NL - 1) { tx = ix; moveTo(tx, ty, hop, lz); }
+      }
+    }
+  }
+  setPA(pa(0));
+  g.push("G1 E-" + RETR + " F2400", "G1 Z" + (h1 + (NL - 1) * h + 5).toFixed(2) + " F600", "M106 S0", "; end pressure advance pattern");
+  return {gcode: g.join("\n"), flowVal: flowVal, sizeX: printX, sizeY: sizeY,
+    fast: fast, slow: slow, bbox: {minx: lx - 1, miny: Math.min(ly - SPY, sy) - 1, maxx: sx + printX + 1, maxy: Math.max(ly - SPY + lineH, sy + sizeY) + 1}};
 }
 const PAV_INICIO = [
   "M73 P0 R32",
@@ -4657,7 +4840,7 @@ const PAV_INICIO = [
   "@START@",
   "",
   "M83",
-  "M8200 P S0",
+  "M8200 P S@N@",
   "M220 S100",
   "G0 Y200 F12000",
   "G0 X10",
@@ -4672,7 +4855,7 @@ const PAV_INICIO = [
   "G0 X133",
   "M8200 R",
   "M104 S@TH@",
-  "M8200 L I0",
+  "M8200 L I@N@",
   "M106 S0",
   "M106 P2 S0",
   "T@N@",
@@ -4733,26 +4916,26 @@ const PAV_INICIO = [
   "M106 P2 S0"
 ].join("\n");
 
-// Arquivo do job: o mesmo bloco inicial do Orca (START_PRINT ADAPTIVE=1, purga, LINE_PURGE) + as linhas e os V
-// + descarga no fim. Vai pra tela da impressora como qualquer impressao (upload com print=true).
-function paValArquivo(o){   // o = {n, noz, bed, mat, placa, ini, paAntes}
-  const A = {minx: 95, miny: 75, maxx: 285, maxy: 172};
+// Arquivo do job: o mesmo bloco inicial do Orca (START_PRINT ADAPTIVE=1, purga, LINE_PURGE) + o padrao de PA do Orca
+// (paPadraoGcode) + descarga no fim. Vai pra tela da impressora como qualquer impressao (upload com print=true).
+function paValArquivo(o){   // o = {n, noz, bed, mat, placa, ini, passo, cnt, vel, accel, flow, paAntes}
+  const pad = paPadraoGcode({ini: o.ini, passo: o.passo, n: o.cnt, vel: o.vel, accel: o.accel, flow: o.flow, marca: o.marca, cx: 175, cy: 175});
+  const A = {minx: Math.floor(pad.bbox.minx), miny: Math.floor(pad.bbox.miny), maxx: Math.ceil(pad.bbox.maxx), maxy: Math.ceil(pad.bbox.maxy)};
   const nome = "pa_valida_id_0_copy_0";
   const start = "START_PRINT EXTRUDER_TEMP=" + o.noz + " BED_TEMP=" + o.bed + " CHAMBER_TEMP=0 MATERIAL=" + o.mat + ' CURR_BED_TYPE="' + o.placa + '" ADAPTIVE=1';
   const inicio = PAV_INICIO.replace(/@MINX@/g, A.minx).replace(/@MINY@/g, A.miny).replace(/@MAXX@/g, A.maxx).replace(/@MAXY@/g, A.maxy)
     .replace(/@START@/g, start).replace(/@TH@/g, o.noz + 10).replace(/@NOZ@/g, o.noz).replace(/@N@/g, o.n);
-  const f = paValFaixa(o.ini + 0.012);
   return [
-    "; HEADER_BLOCK_START", "; generated by OrcaSlicer 2.6.0-dev (Central K2 - Validar PA)", "; total layer number: 1",
-    "; max_z_height: 0.20", "; filament: 1", "; HEADER_BLOCK_END", "",
+    "; HEADER_BLOCK_START", "; generated by OrcaSlicer 2.6.0-dev (Central K2 - Validar PA)", "; total layer number: 4",
+    "; max_z_height: 0.80", "; filament: " + (o.n + 1), "; HEADER_BLOCK_END", "",
     "; EXECUTABLE_BLOCK_START",
-    "EXCLUDE_OBJECT_DEFINE NAME=" + nome + " CENTER=190,123.5 POLYGON=[[" + A.minx + "," + A.miny + "],[" + A.maxx + "," + A.miny + "],[" + A.maxx + "," + A.maxy + "],[" + A.minx + "," + A.maxy + "],[" + A.minx + "," + A.miny + "]]",
+    "EXCLUDE_OBJECT_DEFINE NAME=" + nome + " CENTER=" + ((A.minx + A.maxx) / 2) + "," + ((A.miny + A.maxy) / 2) + " POLYGON=[[" + A.minx + "," + A.miny + "],[" + A.maxx + "," + A.miny + "],[" + A.maxx + "," + A.maxy + "],[" + A.minx + "," + A.maxy + "],[" + A.minx + "," + A.miny + "]]",
     inicio,
     ";LAYER_CHANGE", ";Z:0.2", ";HEIGHT:0.2", "G92 E0",
     "SET_VELOCITY_LIMIT ACCEL=5000 ACCEL_TO_DECEL=5000 MINIMUM_CRUISE_RATIO=0 SQUARE_CORNER_VELOCITY=10",
     "EXCLUDE_OBJECT_START NAME=" + nome,
-    "G90", "M83", "G1 Z0.6 F30000", "G0 X125 Y77 F20000",
-    paLinhaGcode({z: 0.2, ini: f.ini, passo: f.passo, n: f.n}), paVGcode({z: 0.2, ini: f.ini}),
+    "G90", "M83", "G1 Z0.6 F30000",
+    pad.gcode,
     "EXCLUDE_OBJECT_END NAME=" + nome,
     "SET_PRESSURE_ADVANCE ADVANCE=" + o.paAntes.toFixed(4),
     "M106 S0", "M106 P2 S0", ";TYPE:Custom",
@@ -4761,7 +4944,7 @@ function paValArquivo(o){   // o = {n, noz, bed, mat, placa, ini, paAntes}
     "; filament end gcode", "END_PRINT", "M73 P100 R0", "; EXECUTABLE_BLOCK_END", "",
     "; CONFIG_BLOCK_START", "; filament_type = " + o.mat, "; nozzle_temperature = " + o.noz,
     "; first_layer_temperature = " + o.noz, "; first_layer_bed_temperature = " + o.bed, "; curr_bed_type = " + o.placa,
-    "; layer_height = 0.2", "; first_layer_height = 0.200", "; bed_shape = 0x0,350x0,350x350,0x350", "; CONFIG_BLOCK_END", ""
+    "; layer_height = 0.2", "; first_layer_height = 0.200", "; wall_loops = 3", "; outer_wall_acceleration = " + o.accel, "; bed_shape = 0x0,350x0,350x350,0x350", "; CONFIG_BLOCK_END", ""
   ].join("\n");
 }
 async function paValida(){
@@ -4771,13 +4954,15 @@ async function paValida(){
   const noz = Math.max(190, Math.min(260, Math.round(+$("pav-noz").value || 215)));
   const placa = ($("pav-placa").value || "High Temp Plate").replace(/[^A-Za-z0-9 -]/g, "").trim() || "High Temp Plate";
   const mat = $("pa-mat").value && $("pa-mat").value !== "default" ? $("pa-mat").value : "PLA";
+  const vel = Math.max(60, Math.min(250, +$("pav-vel").value || 180)), accel = Math.max(1000, Math.min(20000, Math.round(+$("pav-acc").value || 10000)));
+  const flow = Math.max(0.8, Math.min(1.1, +$("pav-flow").value || 0.96));
   const n = +$("pac-slot").value, tnn = fbIdxTnn(n), res = $("pav-res");
   let s;
   try { s = await paStatus(); } catch(e){ setStatus("Validar PA", "sem leitura da impressora: " + e.message, "err"); return; }
   if (["printing","paused"].includes(s.print_stats.state)) { setStatus("Validar PA", "há uma impressão em andamento ou pausada — abortado", "err"); return; }
-  if (!confirm("Validar o PA " + c.toFixed(3) + " do " + tnn + "?\n\nEnvia um JOB para a tela da impressora (START_PRINT com mesh adaptativo e Z-offset salvo, purga e carga do slot). Imprime " + f.n + " linhas (PA " + f.ini.toFixed(3) + " a " + (f.ini + (f.n - 1) * f.passo).toFixed(3) + ") e 7 V. No fim volta à calha e retrai o filamento para o CFS. Mesa " + bed + "°C, bico " + noz + "°C, placa " + placa + ". Uns 30 minutos.\n\nPlaca no lugar e mesa livre.")) return;
+  if (!confirm("Validar o PA " + c.toFixed(3) + " do " + tnn + "?\n\nEnvia um JOB para a tela da impressora (START_PRINT com mesh adaptativo e Z-offset salvo, purga e carga do slot). Imprime as linhas e o padrão de PA do Orca (51 linhas de PA 0 a 0,100 e " + f.n + " chevrons de PA " + f.ini.toFixed(3) + " a " + (f.ini + (f.n - 1) * f.passo).toFixed(3) + ", 4 camadas, " + vel + " mm/s, acel. " + accel + "). Uma seta em cada teste marca o valor medido pelo bico. No fim volta à calha e retrai o filamento para o CFS. Mesa " + bed + "°C, bico " + noz + "°C, placa " + placa + ". Uns 15 minutos.\n\nPlaca no lugar e mesa livre.")) return;
   if (!podeMover()) return;
-  const txt = paValArquivo({n: n, noz: noz, bed: bed, mat: mat, placa: placa, ini: f.ini, paAntes: s.extruder.pressure_advance});
+  const txt = paValArquivo({n: n, noz: noz, bed: bed, mat: mat, placa: placa, ini: f.ini, passo: f.passo, cnt: f.n, marca: c, vel: vel, accel: accel, flow: flow, paAntes: s.extruder.pressure_advance});
   const fd = new FormData();
   fd.append("file", new Blob([txt], {type: "application/octet-stream"}), "validar_pa.gcode");
   fd.append("root", "gcodes"); fd.append("print", "true");
@@ -4797,7 +4982,7 @@ async function paValida(){
       else if (visto) {
         if (st === "complete") {
           const preso = q["filament_switch_sensor filament_sensor"].filament_detected;
-          res.innerHTML = "<b>Terminou.</b> " + (preso ? "<b>Atenção:</b> o sensor do cabeçote ainda vê filamento — confira a descarga. " : "Filamento devolvido ao CFS. ") + "Espere esfriar e descole. Foto com luz rasante. <b>Linhas:</b> a mais uniforme (sem bolha no fim do trecho lento nem falha no começo do rápido). <b>V:</b> o canto mais nítido e fechado. Sensor: <b>" + c.toFixed(3) + "</b>. Se os três ficarem a até 0,006, use <b>Salvar PA p/ este material</b> abaixo.";
+          res.innerHTML = "<b>Terminou.</b> " + (preso ? "<b>Atenção:</b> o sensor do cabeçote ainda vê filamento — confira a descarga. " : "Filamento devolvido ao CFS. ") + "Espere esfriar e descole. Foto com luz rasante. A <b>seta</b> marca o valor do sensor nos dois testes. <b>Linhas:</b> a mais uniforme. <b>Padrão:</b> o <b>chevron de cantos mais nítidos e linhas mais uniformes</b> (nas 4 camadas): o PA é o número impresso acima dele (um sim, um não; entre dois, a média). Sensor: <b>" + c.toFixed(3) + "</b>. Se ficar a até 0,006, use <b>Salvar PA p/ este material</b> abaixo.";
           setStatus("Validação de PA concluída", "compare linhas, V e o valor do sensor", "on");
         } else {
           res.textContent = "O job terminou com estado '" + st + "'. Veja a tela e o console; o filamento pode ter ficado carregado.";
