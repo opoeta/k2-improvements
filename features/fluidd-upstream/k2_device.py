@@ -85,8 +85,9 @@ def build_script(action, box_id, slot_id, objects):
     if f"gcode_macro {name}" not in objects:
         return None, f"Macro {name} nao existe (DXC2 inativo?)"
     homed = str((objects.get("toolhead") or {}).get("homed_axes") or "")
-    prefix = "" if all(axis in homed for axis in "xyz") else "G28\n"
-    return prefix + macro, None
+    # So o carregar faz home (como a Central); o DXC2_END_UNLOAD ja faz o proprio G28 X Y.
+    needs_home = action == "feed" and not all(axis in homed for axis in "xyz")
+    return ("G28\n" if needs_home else "") + macro, None
 
 
 def slots_from_info(info):
@@ -297,6 +298,10 @@ class K2Device:
                     message = await asyncio.wait_for(self.ws.read_message(), 12.)
                     if message is None:
                         break
+                    # A 9999 espera "ok" no heart_beat (igual a Central).
+                    if "heart_beat" in message:
+                        await self.ws.write_message("ok")
+                        continue
                     try:
                         data = json.loads(message)
                         if not isinstance(data, dict):

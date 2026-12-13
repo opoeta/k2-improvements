@@ -48,7 +48,7 @@ assert k2.build_script("feed", 2, 1, klipper()) == ("T5", None)
 assert k2.build_script("feed", 1, 0, klipper(homed="xy")) == ("G28\nT0", None)
 assert k2.build_script("feed", 1, 0, klipper(homed="")) == ("G28\nT0", None)
 assert k2.build_script("retract", 2, 3, klipper()) == (UNLOAD, None)
-assert k2.build_script("retract", 1, 0, klipper(homed="z")) == ("G28\n" + UNLOAD, None)
+assert k2.build_script("retract", 1, 0, klipper(homed="z")) == (UNLOAD, None)     # o macro faz o home
 for estado in ("complete", "cancelled"):
     assert k2.build_script("feed", 1, 2, klipper(estado)) == ("T2", None)
 for estado in ("printing", "paused", "error", "startup", None):
