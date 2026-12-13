@@ -871,7 +871,7 @@
     <div id="zc-atual-hint" class="dica" style="margin-top:4px;font-size:.78rem;opacity:.85"></div>
     <div id="zc-estado" class="dica" style="margin-top:4px;font-size:.78rem"></div>
     <div class="lin" style="gap:8px;flex-wrap:wrap;margin-top:4px">
-      <label style="min-width:auto;font-size:.78rem">Soak com mesa fria (min) <input type="number" id="soak-min" min="0" max="60" step="1" style="width:64px" placeholder="auto"></label>
+      <label style="min-width:auto;font-size:.78rem">Soak fixo com mesa fria (min, vazio = automático) <input type="number" id="soak-min" min="0" max="60" step="1" style="width:64px" placeholder="auto"></label>
       <button id="soak-ok" class="ghost">Salvar soak</button>
       <button id="cal-baixa" class="ghost">Baixar calibração</button>
       <button id="cal-volta" class="ghost">Restaurar k2_vars.cfg</button>
@@ -4048,7 +4048,7 @@ function zcSalvoDe(vars, mat, placa){
 function zcEstado(){
   if (!zcDispo) { $("zc-estado").textContent = ""; return; }
   const placa = $("zc-placa").value, mat = $("zc-mat").value, v = zcSalvoDe(zcVars, mat, placa);
-  const soak = typeof zcVars.soak_min === "number" ? zcVars.soak_min + " min" : "auto (5 min com mesa ≥ 80°C)";
+  const soak = typeof zcVars.soak_min === "number" ? zcVars.soak_min + " min" : "auto (pelo tamanho da peça)";
   const f = typeof zcVars.mesh_scale === "number" ? zcVars.mesh_scale : 1;
   $("zc-estado").innerHTML = (v === null
       ? '<b style="color:var(--bad)">SEM offset salvo</b> para ' + escHtml(mat) + " + " + escHtml(placaNome(placa))

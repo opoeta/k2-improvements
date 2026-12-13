@@ -44,7 +44,9 @@ def linhas(tpl, printer, **params):
 
 def impressora(sv, carto=False, extra=True, objetos=(), torre=None, mesa=25.0):
     p = Obj({
-        "gcode_macro _START_PRINT_VARS": Obj(heat_soak=0, offset_default=0, offset_pla=0),
+        "gcode_macro _START_PRINT_VARS": Obj(heat_soak=0, offset_default=0, offset_pla=0,
+                                             soak_medio_min=10, soak_grande_min=20),
+        "gcode_macro _K2_MESA_QUENTE": Obj(ref=0, minutos=0),
         "save_variables": Obj(variables=sv),
         "toolhead": Obj(homed_axes="xyz"),
         # como no Klipper: settings so lista secoes com opcao LIDA ([k2_mesh_scale] nao
@@ -150,6 +152,41 @@ assert soak_min(BED_TEMP=100) == 5 and soak_min(BED_TEMP=60) == 0
 assert soak_min(BED_TEMP=100, mesa=98.0) == 0, "mesa ja quente: sem soak"
 assert soak_min({"soak_min": 2}) == 2 and soak_min({"soak_min": 0}, BED_TEMP=100) == 0
 assert soak_min({"soak_min": 2}, SOAK_TIME=0) == 0 and soak_min(SOAK_TIME=3) == 3
+
+
+# ---- soak automatico pelo tamanho, descontando o tempo de mesa quente ----
+def soak_tam(lado, sv=None, mesa=25.0, quente=(0, 0), bed=60, **extra):
+    obj = ([[10, 10], [10 + lado, 10], [10 + lado, 40], [10, 40]],) if lado else ()
+    p = impressora(sv or {}, mesa=mesa, objetos=obj)
+    p["gcode_macro _K2_MESA_QUENTE"] = Obj(ref=quente[0], minutos=quente[1])
+    ls = linhas(START, p, ADAPTIVE=1, **dict(A, BED_TEMP=bed, **extra))
+    return len([l for l in ls if l.startswith("G4 P")])
+
+
+assert (soak_tam(100), soak_tam(150), soak_tam(200), soak_tam(251), soak_tam(320)) == (0, 0, 10, 20, 20)
+assert soak_tam(320, mesa=60.0, quente=(60.2, 1)) == 19, "mesa quente ha 1 min: espera o resto"
+assert soak_tam(320, mesa=60.0, quente=(60.2, 30)) == 0, "ja pre-aquecida"
+assert soak_tam(320, mesa=60.0, quente=(100, 30)) == 20, "tempo contado em outra temperatura nao vale"
+assert soak_tam(320, mesa=25.0, quente=(60, 30)) == 20, "mesa esfriou depois da contagem"
+assert soak_tam(100, bed=100) == 5 and soak_tam(320, bed=100) == 20, "ABS frio: no minimo 5 min"
+assert soak_tam(320, sv={"soak_min": 2}) == 2 and soak_tam(320, sv={"soak_min": 0}) == 0
+assert soak_tam(320, SOAK_TIME=0) == 0
+
+# ---- contador de mesa quente ----
+TICK = corpo("macros/start_print/start_print.cfg", "delayed_gcode _K2_MESA_QUENTE_TICK")
+
+
+def tick(mesa, ref, minutos):
+    p = Obj({"gcode_macro _K2_MESA_QUENTE": Obj(ref=ref, minutos=minutos), "heater_bed": Obj(temperature=mesa)})
+    return linhas(TICK, p)
+
+
+ls = tick(59.8, 60.0, 4)
+assert "SET_GCODE_VARIABLE MACRO=_K2_MESA_QUENTE VARIABLE=minutos VALUE=5" in ls and len(ls) == 2, ls
+ls = tick(45.0, 25.0, 40)
+assert ls[:2] == ["SET_GCODE_VARIABLE MACRO=_K2_MESA_QUENTE VARIABLE=ref VALUE=45.0",
+                  "SET_GCODE_VARIABLE MACRO=_K2_MESA_QUENTE VARIABLE=minutos VALUE=0"], ls
+assert ls[-1] == "UPDATE_DELAYED_GCODE ID=_K2_MESA_QUENTE_TICK DURATION=60"
 
 # ---- aviso quando a combinacao nao tem Z-offset salvo ----
 def avisos(sv):
