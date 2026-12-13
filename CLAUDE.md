@@ -18,6 +18,10 @@ web completa, integração CFS ↔ Spoolman.
 
 - **K2 Plus** (K2 Plus): `10.10.1.240` — firmware Creality **1.1.7.0** (ver `docs/FIRMWARE-1.1.7.0.md`), placa `CR0CN240110C10`
   - Fluidd **:4408** · Moonraker **:7125** · API stock Creality **:80** e WebSocket **:9999**
+  - Fluidd = **nosso fork** `opoeta/fluidd` (branch `k2-central`, base Rcpilot33 v1.38.3, release com
+    tag+sha256 fixos em `features/fluidd-upstream/install.sh`): item "Central" (iframe da `calibra.html`)
+    e cards K2 via componente `k2_device` (Load = `T<n>`, Unload = `DXC2_END_UNLOAD`; RFID/edicao so
+    na Central). Voltar ao oficial: `touch /mnt/UDISK/.k2-fluidd-oficial && k2 update`.
   - Clone do repo na impressora: `/mnt/UDISK/k2-improvements`
   - Moonraker conf: `/usr/share/moonraker/moonraker.conf`
   - Componentes do Moonraker: `/usr/share/moonraker/components/`
