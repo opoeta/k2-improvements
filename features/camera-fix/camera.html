@@ -246,6 +246,7 @@
       pc.addEventListener("connectionstatechange", () => {
         if (pc !== peerConnection) return;
         log(`Connection state: ${pc.connectionState}.`);
+        if (pc.connectionState === "failed") retry();
       });
 
       pc.addEventListener("iceconnectionstatechange", () => {
@@ -309,12 +310,20 @@
       log("Negotiation complete; waiting for video...");
     }
 
+    // caiu (impressora reiniciou, rede): tenta de novo em vez de ficar no ultimo quadro
+    let retryTimer = null;
+    function retry() {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(start, 10000);
+    }
+
     async function start() {
       try {
         await connect();
       } catch (error) {
         log(`${error.name}: ${error.message}`);
         console.error(error);
+        retry();
       }
     }
 

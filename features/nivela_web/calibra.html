@@ -664,8 +664,8 @@
 </div>
 
 <h2><i data-ic="camera"></i> CÂMERA</h2>
-<video id="cam" autoplay playsinline muted style="width:100%;border-radius:12px;background:#000;max-height:340px"></video>
-<div id="camst" class="det" style="text-align:center;margin-top:4px">conectando câmera...</div>
+<!-- o mesmo visor do Fluidd (features/camera-fix): o firmware exige o SDP ajustado dele -->
+<iframe id="cam" src="camera.html" title="Câmera" style="display:block;width:100%;aspect-ratio:16/9;max-height:340px;border:0;border-radius:12px;background:#000"></iframe>
 <div class="luz-bar">
   <button id="luztog" class="ghost"><i data-ic="bulb"></i> <span id="luztxt">Luz</span></button>
   <input type="range" id="luzdim" min="0" max="100" step="5" value="0">
@@ -2060,6 +2060,9 @@ $("fb-grid").addEventListener("click", async ev => {
     return;
   } else if (b.dataset.fbUnload) {
     if (!confirm("Descarregar o filamento do bico?")) return;
+    // sem o estado do DXC2 nao da pra escolher: o BOX_QUIT_MATERIAL cru pula a conferencia do sensor
+    if (dxcPlugin && !dxcLido) await dxcAtualiza();
+    if (dxcPlugin && !dxcLido) { logLinha("!! DXC2: estado não lido — tente descarregar de novo"); return; }
     roda(dxcAtivo ? DXC_UNLOAD : "BOX_QUIT_MATERIAL", "CFS: descarregando", 12, () => fbAtualiza());
   } else if (b.dataset.fbRfid) {
     const tnn = b.dataset.fbRfid;
@@ -2422,6 +2425,7 @@ let dxcAtivo = false, dxcPlugin = true, dxcLido = false;
 async function dxcAtualiza(){
   try {
     const r = await fetch(base + "/server/k2/dxc2");
+    if (!r.ok && r.status !== 404) throw new Error("HTTP " + r.status);   // so 404 = plugin ausente
     if (!r.ok) { $("dxc-status").textContent = "DXC2: plugin ausente"; $("dxc-painel").style.display = "none"; dxcPlugin = false; if (typeof wizPoll === "function") wizPoll(); return; }
     const d = (await r.json()).result || {};
     const on = !!d.active, v = d.values || {};
@@ -3540,36 +3544,6 @@ $("mesh").onclick = () => podeMover() && roda("MESH_IF_NEEDED BED_TEMP=60 CHAMBE
 $("home").onclick = () => podeMover() && roda("G28", "Homing XYZ", 6);
 $("off").onclick = () => roda("TURN_OFF_HEATERS", "Desligando aquecedores", 1);
 
-async function ligaCamera(){
-  const st = $("camst"), v = $("cam");
-  let pc;
-  // caiu (impressora reiniciou, rede): tenta de novo em vez de congelar o quadro dizendo "ao vivo"
-  const deNovo = msg => { st.textContent = msg + " — tentando de novo"; pc.close(); setTimeout(ligaCamera, 10000); };
-  try {
-    pc = new RTCPeerConnection({iceServers:[]});
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed") deNovo("câmera caiu");
-      else if (pc.connectionState === "disconnected") st.textContent = "câmera sem sinal";
-      else if (pc.connectionState === "connected") st.textContent = "ao vivo — 1080p @15fps";
-    };
-    pc.ontrack = ev => { v.srcObject = ev.streams[0]; st.textContent = "ao vivo — 1080p @15fps"; };
-    pc.onicecandidate = async ev => {
-      if (ev.candidate !== null) return;
-      try {
-        const resp = await fetch("http://" + location.hostname + ":8000/call/webrtc_local", {
-          method: "POST", headers: {"Content-Type": "plain/text"},
-          body: btoa(JSON.stringify({type: "offer", sdp: pc.localDescription.sdp}))});
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
-        const ans = JSON.parse(atob(await resp.text()));
-        if (ans.type === "answer") await pc.setRemoteDescription(new RTCSessionDescription(ans));
-        else throw new Error("resposta inesperada");
-      } catch(e) { deNovo("câmera indisponível: " + e.message); }
-    };
-    pc.addTransceiver("video", {direction: "sendrecv"});
-    const d = await pc.createOffer();
-    await pc.setLocalDescription(d);
-  } catch(e) { st.textContent = "câmera indisponível: " + e.message; }
-}
 // ---------- Calibracoes: le os valores atuais e pinta as etiquetas ----------
 function tag(id, txt, ok){
   const el = $(id);
@@ -5644,7 +5618,6 @@ pintaNome();
 logLinha("// Central de Calibracao — pagina copiada em " + document.lastModified);
 descobreSensores();
 pintaSistema();
-ligaCamera();
 // ---------- Abas da Central ----------
 // Curadoria: a pagina era uma lista corrida de 15 blocos. Agora 4 abas: uso
 // diario, calibracoes numeradas na ordem do roteiro, ajustes raros e
