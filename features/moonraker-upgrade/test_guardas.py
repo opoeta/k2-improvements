@@ -109,4 +109,9 @@ for ruim in ("", "PLA;M112", "PLA\nG28", "-PLA", "X" * 21):
     assert "materialType" in edita(ruim), ruim
 for bom in ("pla", "PETG-CF", "Hyper PLA", "PLA+", "PA6-CF", " abs "):
     assert "arquivos do box" in edita(bom), bom
+temps = lambda a, b: recusa(lambda: asyncio.run(c._edita(
+    Req(tnn="T1A", materialType="PLA", color="#112233", minTemp=a, maxTemp=b))))
+for a, b in ((0, 240), (-5, 240), (250, 240), (190, 999)):
+    assert "temperatura" in temps(a, b), (a, b)
+assert "arquivos do box" in temps(190, 240) and "arquivos do box" in temps(350, 350)
 print("OK")

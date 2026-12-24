@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import shutil
 import sys
 
 def add_include(config_path, include_path, commented=False):
@@ -47,8 +48,12 @@ def add_include(config_path, include_path, commented=False):
             contents.insert(contents.index(line), target + '\n')
         else:
             contents.append(target + '\n')
-        with open(config_path, 'w') as handle:
+        # grava num temporario e troca: queda de energia nao deixa o cfg pela metade
+        real = os.path.realpath(config_path)
+        with open(real + '.k2tmp', 'w') as handle:
             handle.writelines(contents)
+        shutil.copymode(real, real + '.k2tmp')
+        os.replace(real + '.k2tmp', real)
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:

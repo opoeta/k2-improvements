@@ -108,8 +108,12 @@ def main() -> int:
     if not os.path.exists(bak):
         shutil.copy2(cfg, bak)
         print("I: backup em %s" % bak)
-    with open(cfg, "w", encoding="utf-8", errors="surrogateescape") as fh:
+    # grava num temporario e troca: queda de energia nao deixa o printer.cfg pela metade
+    real = os.path.realpath(cfg)
+    with open(real + ".k2tmp", "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write("\n".join(saida))
+    shutil.copymode(real, real + ".k2tmp")
+    os.replace(real + ".k2tmp", real)
     print("I: bed_mesh/z_tilt speed -> 600 e bed_mesh horizontal_move_z -> 3 "
           "(viagem mais rapida + mesa desce menos entre os pontos) e z_tilt "
           "retry_tolerance -> %s (repete leitura anomala do probe)" % RT_ALVOS["z_tilt"])

@@ -1494,6 +1494,7 @@ async function roda(cmd, fazendo, minutos, aposOk){
     if (ehRede(e)) { setStatus("Sem resposta: " + fazendo, "o comando pode seguir rodando na impressora", "busy"); await esperaOciosa(); }
     setStatus("FALHOU: " + fazendo, e.message + (/key22|trigger/i.test(e.message) ? " → reinicie na chave" : ""), "err");
     logLinha("!! " + e.message);
+    return false;   // false = o comando foi enviado e falhou (recusa da guarda devolve undefined)
   } finally { trava(false); }
 }
 
@@ -2095,6 +2096,11 @@ $("fb-ed-ok").onclick = async () => {
   // virgula decimal: o servidor so aceita ponto (recusava a edicao inteira com "0,04")
   const pa = $("fb-ed-pa").value.trim().replace(",", ".");
   if (pa) corpo.pressure = pa;
+  // editar o slot que alimenta o print muda a cadeia de runout no meio dele
+  if (pcOn && tnn === fbAtivoTnn) {
+    if (impEstado === "printing") { setStatus("Slot em uso", "este slot está imprimindo; edite depois do print", "err"); return; }
+    if (!confirm("Este slot está em uso pelo print pausado. Editar muda material, cor e a troca automática de carretel. Só siga se trocou o rolo. Aplicar?")) return;
+  }
   try {
     const r = await fetch(base + "/server/k2/cfs/edit", {method:"POST",
       headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
@@ -4209,7 +4215,9 @@ function pcLibera(ps){
   const c = pcCombo();
   $("pc-save").disabled = !pcLiberado || !c.ok || !zcDispo;
 }
+var impEstado = "";
 function pcEstado(state){
+  impEstado = state;
   const deve = state === "printing" || state === "paused";
   if (deve === pcOn) return;
   pcOn = deve;
@@ -4591,16 +4599,20 @@ async function paLinha(){
   if (!confirm("Imprimir teste de LINHA de PA (padrao Creality)?\n\nPA de " + ini.toFixed(3) + " a " + fim.toFixed(3) + " · " + n + " linhas · passo " + passo.toFixed(3) + " · numeros impressos a cada 5.\n\nConfirme: FILAMENTO carregado + mesa nivelada com MESH. Bico vai a " + noz + "C.\n\nDepois: a linha mais UNIFORME e o seu PA (leia o numero impresso ao lado).")) return;
   trava(true);
   setStatus("Teste linha de PA", "aquecendo bico " + noz + "C e imprimindo " + n + " linhas + numeros...", "busy");
+  let paAntes = null;
   try {
     await gcode("M104 S" + noz, 1);
     if ((await perfHomedZ()).length < 3) await gcode("G28", 8);
     await gcode("M109 S" + noz, 8);
     // o campo acompanha o PA ativo e mudaria a cada linha do teste: guarda o valor de antes
-    const paAntes = (await paStatus()).extruder.pressure_advance;
+    paAntes = (await paStatus()).extruder.pressure_advance;
     await gcode(paLinhaGcode({z: 0.2, ini: ini, passo: passo, n: n}), 10);
     await gcode("SET_PRESSURE_ADVANCE ADVANCE=" + paAntes.toFixed(3), 1);  // restaura o PA de antes do teste
     setStatus("Teste de PA impresso", "ache a linha mais UNIFORME (sem bolha no fim lento / sem falha no comeco rapido) e leia o numero impresso ao lado. Digite no campo e Aplique.", "on");
-  } catch(e){ setStatus("FALHOU: teste de PA", e.message, "err"); logLinha("!! " + e.message); }
+  } catch(e){
+    setStatus("FALHOU: teste de PA", e.message, "err"); logLinha("!! " + e.message);
+    if (paAntes !== null) await gcode("SET_PRESSURE_ADVANCE ADVANCE=" + paAntes.toFixed(3), 1).catch(() => {});
+  }
   finally { trava(false); }
 }
 $("palprint").onclick = () => { if (!ocupado && podeMover()) paLinha(); };
@@ -5266,8 +5278,10 @@ function rotCalcula(){
     "</b>.<br>Novo valor: <b>" + novo.toFixed(3) + "</b> (em uso: " + u.v.toFixed(3) + "). Toque em <b>Aplicar e salvar</b>.";
 }
 ["rot-marca", "rot-sobra"].forEach(id => $(id).addEventListener("input", rotCalcula));
-$("ext100").onclick = () => roda(
-  "M109 S220\nG91\nG1 E100 F60\nG90\nM104 S0", "Extrudando 100mm a 220C (leva ~2 min)", 8);
+$("ext100").onclick = async () => {
+  const ok = await roda("M109 S220\nG91\nG1 E100 F60\nG90\nM104 S0", "Extrudando 100mm a 220C (leva ~2 min)", 8);
+  if (ok === false) await gcode("G90\nM104 S0", 1).catch(() => {});   // nao deixa o bico a 220
+};
 $("rotset").onclick = () => {
   if (!rotNovo || ocupado) return;
   if (!(rotNovo >= 5 && rotNovo <= 9)) { setStatus("Valor fora da faixa segura (5–9)", "repita o teste", "err"); return; }
