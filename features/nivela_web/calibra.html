@@ -1787,7 +1787,12 @@ async function fbSyncSpoolman(tnn, o){
 
   const spools = await spoolProxy("GET", "/v1/spool");
   const spool = (Array.isArray(spools)?spools:[]).find(s => spoolTnn(s) === tnn);
-  if (spool && spool.filament && spool.filament.id) {
+  const velho = (spool && spool.filament) || {};
+  const outro = (velho.material && velho.material.toUpperCase() !== o.mat.toUpperCase()) ||
+    (velho.color_hex && velho.color_hex.slice(0,6).toUpperCase() !== corHex);
+  // outro material/cor = outro rolo: solta a etiqueta do antigo e cria um novo
+  if (outro) await spoolProxy("PATCH", "/v1/spool/" + spool.id, {extra: {tag: JSON.stringify("")}});
+  if (velho.id && !outro) {
     // ja vinculado: atualiza o filament (mantem o peso do spool)
     await spoolProxy("PATCH", "/v1/filament/" + spool.filament.id, filData);
     return {acao:"atualizado", spool: spool.id};
@@ -1799,7 +1804,6 @@ async function fbSyncSpoolman(tnn, o){
     fil = (Array.isArray(fils)?fils:[]).find(f => (f.material||"").toUpperCase()===o.mat.toUpperCase() && (f.color_hex||"").toUpperCase()===corHex) || null;
   } catch(e){}
   if (!fil) fil = await spoolProxy("POST", "/v1/filament", Object.assign({density:1.24}, filData));
-  else await spoolProxy("PATCH", "/v1/filament/" + fil.id, filData);
   const novo = await spoolProxy("POST", "/v1/spool", {
     filament_id: fil.id, initial_weight: 1000, remaining_weight: 1000,
     extra: {tag: JSON.stringify(tnn)}});
@@ -2074,7 +2078,7 @@ $("fb-grid").addEventListener("click", async ev => {
     if ($("fb-ed-marca")) $("fb-ed-marca").value = s.brand || "";
     if (s.tmin && $("fb-ed-tmin")) $("fb-ed-tmin").value = s.tmin;
     if (s.tmax && $("fb-ed-tmax")) $("fb-ed-tmax").value = s.tmax;
-    if (s.pa && $("fb-ed-pa")) $("fb-ed-pa").value = s.pa;
+    if ($("fb-ed-pa")) { $("fb-ed-pa").value = s.pa || ""; $("fb-ed-pa").dataset.orig = $("fb-ed-pa").value; }
     $("fb-editor").style.display = "";
     $("fb-editor").scrollIntoView({behavior:"smooth", block:"nearest"});
   }
@@ -2102,7 +2106,7 @@ $("fb-ed-ok").onclick = async () => {
     // do card so ia pro JSON do CFS e nunca chegava na impressao. Chave saneada
     // [a-z0-9_] (START_PRINT casa pelo material-base: PETG-CF -> petg). Flow NAO
     // entra aqui de proposito: o fatiador ja assa o flow no gcode (M221 duplicaria).
-    if (pa && /^-?\d+(\.\d+)?$/.test(pa)) {
+    if (pa && pa !== $("fb-ed-pa").dataset.orig && /^-?\d+(\.\d+)?$/.test(pa)) {
       const matBase = String(corpo.materialType || "").toLowerCase().split('-')[0].split(' ')[0].replace(/[^a-z0-9_]/g, "");
       if (matBase) {
         try { await gcode("SAVE_VARIABLE VARIABLE=pa_" + matBase + " VALUE=" + pa, 1);
@@ -4588,8 +4592,10 @@ async function paLinha(){
     await gcode("M104 S" + noz, 1);
     if ((await perfHomedZ()).length < 3) await gcode("G28", 8);
     await gcode("M109 S" + noz, 8);
+    // o campo acompanha o PA ativo e mudaria a cada linha do teste: guarda o valor de antes
+    const paAntes = (await paStatus()).extruder.pressure_advance;
     await gcode(paLinhaGcode({z: 0.2, ini: ini, passo: passo, n: n}), 10);
-    await gcode("SET_PRESSURE_ADVANCE ADVANCE=" + (+$("painput").value || 0.038).toFixed(3), 1);  // restaura o PA do campo
+    await gcode("SET_PRESSURE_ADVANCE ADVANCE=" + paAntes.toFixed(3), 1);  // restaura o PA de antes do teste
     setStatus("Teste de PA impresso", "ache a linha mais UNIFORME (sem bolha no fim lento / sem falha no comeco rapido) e leia o numero impresso ao lado. Digite no campo e Aplique.", "on");
   } catch(e){ setStatus("FALHOU: teste de PA", e.message, "err"); logLinha("!! " + e.message); }
   finally { trava(false); }
@@ -5258,7 +5264,7 @@ function rotCalcula(){
 }
 ["rot-marca", "rot-sobra"].forEach(id => $(id).addEventListener("input", rotCalcula));
 $("ext100").onclick = () => roda(
-  "M109 S220\nG91\nG1 E100 F60\nG90", "Extrudando 100mm a 220C (leva ~2 min)", 8);
+  "M109 S220\nG91\nG1 E100 F60\nG90\nM104 S0", "Extrudando 100mm a 220C (leva ~2 min)", 8);
 $("rotset").onclick = () => {
   if (!rotNovo || ocupado) return;
   if (!(rotNovo >= 5 && rotNovo <= 9)) { setStatus("Valor fora da faixa segura (5–9)", "repita o teste", "err"); return; }

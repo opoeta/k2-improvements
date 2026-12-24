@@ -9,6 +9,9 @@ G0 Z{max_layer_z + 0.8} F900
 {endif}
 G1 X0 Y245 F30000
 M106 S255
+; SENSOR (bug real, dez/2026): com o sensor do cabecote ligado, o recuo da troca vira
+; "fim de filamento" e pausa a impressao. O LINE_PURGE religa no print seguinte.
+SET_FILAMENT_SENSOR SENSOR=filament_sensor ENABLE=0
 M8200 P S[next_extruder]
 M220 S100
 {if long_retractions_when_cut[previous_extruder]}

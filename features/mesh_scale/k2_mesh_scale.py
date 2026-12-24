@@ -1,5 +1,8 @@
 # K2 mesh scale: BED_MESH_SCALE FACTOR=0.0..1.0
 #
+# REFUTADO em 08/12/2026: a mesa e abaulada de verdade (medido com paquimetro). Use a
+# malha a 100% (mesh_scale ausente). O texto abaixo e a hipotese antiga, de nov/2026.
+#
 # A celula de carga do bico (PR Touch) mede uma parabola de curvatura da mesa
 # centrada no meio (meio de borda ~ -0.33 mm, canto ~ -0.65 mm) MUITO maior que a
 # curvatura real: testes de 9 quadrados sem mesh (nov/2026) mostraram os cantos
