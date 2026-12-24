@@ -2272,7 +2272,7 @@ function w9Faixas(){
   const id = k + "|" + det;
   if (k && id !== W9.errFechado) {
     let dica = "";
-    if (k === 836 || k === 839) dica = " — provável entupimento entre o CFS e o sensor de filamento: confira o tubo e o engate desse slot.";
+    if (k % 1000 === 836 || k % 1000 === 839) dica = " — provável entupimento entre o CFS e o sensor de filamento: confira o tubo e o engate desse slot.";
     $("cfs-erro-tx").innerHTML = "<b>Erro da impressora " + k + "</b>" + (det ? ": " + escHtml(det) : " (veja a tela)") + dica;
     erro.hidden = false;
   } else erro.hidden = true;
