@@ -156,6 +156,8 @@ class K2Dxc2:
         raise self.server.error("action invalida (enable|disable|set)", 400)
 
     def _enable(self) -> Dict[str, Any]:
+        if _ativo():   # regravar o perfil apagaria a calibracao ajustada
+            return {"ok": True, "active": True, "aviso": "ja ativo"}
         if not os.path.isfile(BOX_CFG):
             raise self.server.error("box.cfg nao encontrado", 404)
         with open(BOX_CFG, "r") as f:

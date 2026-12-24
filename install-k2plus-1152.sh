@@ -29,6 +29,7 @@ ERR() { printf '\033[1;31m[k2-install ERROR]\033[0m %s\n' "$*" >&2; }
 trap 'ERR "failed at line $LINENO"; exit 1' EXIT
 ok() { trap - EXIT; }
 
+sh "$SCRIPT_DIR/scripts/guarda_rota_antiga.sh" "$SCRIPT_DIR" || exit 1
 LOG "K2 Plus k2-improvements 1.1.5.2 installer"
 
 # ---------------------------------------------------------------------------

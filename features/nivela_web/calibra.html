@@ -890,7 +890,7 @@
         <button class="salvar" id="zw-save"><i data-ic="save"></i> Salvar nesta placa</button>
         <button class="ghost" id="zw-end"><i data-ic="eject"></i> Encerrar</button>
       </div>
-      <div class="dica" style="margin-top:6px">Fluxo: <b>Começar</b> → observe o patch → ajuste com os botões <b>Offset Z</b> lá em cima → <b>Redesenhar</b> pra ver de novo → <b>Salvar nesta placa</b> quando perfeito. &nbsp; Linhas <b>separadas/translúcidas</b> = bico ALTO → mais <b>negativo</b>. &nbsp; <b>Áspero/arrastando</b> = bico BAIXO → mais <b>positivo</b>. Dica: clique <b>Aplicar agora</b> num offset salvo pra partir dele.</div>
+      <div class="dica" style="margin-top:6px">Fluxo: <b>Começar</b> → observe o patch → ajuste com os botões <b>Offset Z</b> lá em cima → <b>Redesenhar</b> pra ver de novo → <b>Salvar nesta placa</b> quando perfeito. &nbsp; Linhas <b>separadas</b> = bico ALTO → mais <b>negativo</b>. &nbsp; <b>Áspero/arrastando</b> = bico BAIXO → mais <b>positivo</b>. Dica: clique <b>Aplicar agora</b> num offset salvo pra partir dele.</div>
     </div>
   </div>
 </details>
@@ -1337,8 +1337,14 @@ function aplicaStatus(st){
   if (st.extruder) { if (st.extruder.temperature !== undefined) ultimo.ext = st.extruder.temperature; if (st.extruder.target !== undefined) ultimo.extT = st.extruder.target; }
   if (st.idle_timeout && st.idle_timeout.state) ultimo.idle = st.idle_timeout.state;
   if (st.print_stats && st.print_stats.state !== undefined) { pcEstado(st.print_stats.state); pcLibera(st.print_stats); }
-  if (st.print_stats) fbAutoConfere(st.print_stats);
+  if (st.print_stats) { Object.assign(impStats, st.print_stats); fbAutoConfere(st.print_stats); }
   if (st.gcode_move && st.gcode_move.homing_origin) pcOffset(+st.gcode_move.homing_origin[2]);
+  // folha: nao sobrescrever durante um movimento do wizard (resposta de poll em voo traria o Z antigo)
+  if (!ocupado && st.gcode_move && st.gcode_move.gcode_position) {
+    papelZlive = st.gcode_move.gcode_position[2];
+    const pzl = document.getElementById("papel-zlive");
+    if (pzl) pzl.textContent = papelZlive.toFixed(3);
+  }
   if (st.display_status && st.display_status.message) $("detalhe").textContent = st.display_status.message;
   if (st["output_pin LED"] && st["output_pin LED"].value !== undefined) pintaLuz(+st["output_pin LED"].value);
   if (st.toolhead) {
@@ -1346,13 +1352,6 @@ function aplicaStatus(st){
       $("posx").textContent = st.toolhead.position[0].toFixed(1);
       $("posy").textContent = st.toolhead.position[1].toFixed(1);
       $("posz").textContent = st.toolhead.position[2].toFixed(2);
-      const pzl = document.getElementById("papel-zlive");
-      // nao sobrescrever durante um movimento do wizard: uma resposta de poll
-      // em voo chegaria DEPOIS do movimento com a posicao antiga (corrida)
-      if (!ocupado) {
-        papelZlive = st.toolhead.position[2];
-        if (pzl) pzl.textContent = papelZlive.toFixed(3);
-      }
     }
     if (st.toolhead.homed_axes !== undefined)
       $("poshome").textContent = (st.toolhead.homed_axes || "").length < 3 ? "sem home" : "";
@@ -1587,11 +1586,14 @@ const LIVRE_IMPRIMINDO = /^(SET_GCODE_OFFSET|SAVE_VARIABLE|SET_PRESSURE_ADVANCE|
 const livreImprimindo = cmd => String(cmd).split("\n").map(l => l.trim()).filter(Boolean).every(l => LIVRE_IMPRIMINDO.test(l));
 // Guarda de movimento: guarda de impressao + na 1a acao que move sobre a mesa,
 // confirma que ela esta vazia (so aquecer nao pergunta).
-let mesaVaziaOk = false;
+let mesaVaziaOk = null;   // ultimo print para o qual a mesa vazia foi confirmada
+var impStats = {};
 function podeMover(){
   if (!semImpressao()) return false;
-  if (!mesaVaziaOk && !confirm("Isto vai mover o bico e a mesa (home, toques do probe).\n\nA mesa está VAZIA (sem peça, folha ou ferramenta)?")) return false;
-  return (mesaVaziaOk = true);
+  const ultimo = [impStats.state, impStats.filename, impStats.total_duration].join("|");   // outro print = pode ter peca
+  if (mesaVaziaOk !== ultimo && !confirm("Isto vai mover o bico e a mesa (home, toques do probe).\n\nA mesa está VAZIA (sem peça, folha ou ferramenta)?")) return false;
+  mesaVaziaOk = ultimo;
+  return true;
 }
 // erro de rede/timeout: o gcode pode seguir rodando na impressora
 const ehRede = e => /abort/i.test(e.name || "") || e.name === "TypeError" || /timeout|abort/i.test(e.message);
@@ -2015,8 +2017,8 @@ function fbRender(boxes, meta){
       if (sp && sp.resta != null) m.push(Math.round(sp.resta) + "g");
       html += '<div class="fb-slot cheio' + (s.active ? " on" : "") + '" style="--fc:' + (s.cor || "#888") + '">'
         + '<div class="fb-top"><span class="fb-tnn" title="' + fbNfatTit(s.tnn) + '">' + s.tnn + fbNfat(s.tnn) + '</span>' + est + '</div>'
-        + '<div class="fb-id">' + fbGauge(s.cor, pct) + '<div><div class="fb-mat">' + (s.type || "—") + '</div>'
-        + (s.name && s.name !== s.type ? '<div class="fb-name">' + s.name + '</div>' : '') + '</div></div>'
+        + '<div class="fb-id">' + fbGauge(s.cor, pct) + '<div><div class="fb-mat">' + escHtml(s.type || "—") + '</div>'
+        + (s.name && s.name !== s.type ? '<div class="fb-name">' + escHtml(s.name) + '</div>' : '') + '</div></div>'
         + (m.length ? '<div class="fb-meta">' + m.map(function(x){ return '<span>' + x + '</span>'; }).join("") + '</div>' : "")
         + '<div class="acts">'
         + (s.active ? '<button class="ghost" data-fb-unload="1">Unload</button>' : '<button class="ghost" data-fb-load="' + s.tnn + '">Load</button>')
@@ -2416,14 +2418,14 @@ setInterval(fbSpoolman, 90000);
 
 // ---------- DXC2 (perfil do box.cfg via plugin k2_dxc2) ----------
 let dxcVals = {};   // ultimos valores do [box] lidos (prefill da rotina de calibracao)
-let dxcAtivo = false, dxcPlugin = true;
+let dxcAtivo = false, dxcPlugin = true, dxcLido = false;
 async function dxcAtualiza(){
   try {
     const r = await fetch(base + "/server/k2/dxc2");
     if (!r.ok) { $("dxc-status").textContent = "DXC2: plugin ausente"; $("dxc-painel").style.display = "none"; dxcPlugin = false; if (typeof wizPoll === "function") wizPoll(); return; }
     const d = (await r.json()).result || {};
     const on = !!d.active, v = d.values || {};
-    dxcVals = v; dxcAtivo = on; dxcPlugin = true;
+    dxcVals = v; dxcAtivo = on; dxcPlugin = true; dxcLido = true;
     if (typeof wizPoll === "function") wizPoll();
     $("dxc-status").textContent = "DXC2: " + (on ? "ATIVADO" : "desativado")
       + (v.Tn_retrude !== undefined ? " · Tn_retrude " + v.Tn_retrude + " · buffer " + v.buffer_empty_len : "");
@@ -2434,7 +2436,7 @@ async function dxcAtualiza(){
     if (v.buffer_empty_len !== undefined) $("dxc-buf").value = v.buffer_empty_len;
     if (v.Tn_retrude !== undefined) $("dxc-ret").value = v.Tn_retrude;
     if (v.Tn_extrude_temp !== undefined) $("dxc-temp").value = v.Tn_extrude_temp;
-  } catch(e){ $("dxc-status").textContent = "DXC2: sem leitura"; }
+  } catch(e){ dxcLido = false; $("dxc-status").textContent = "DXC2: sem leitura"; }
 }
 async function dxcPost(body){
   const r = await fetch(base + "/server/k2/dxc2", {method:"POST",
@@ -2454,7 +2456,8 @@ async function dxcRestart(msg){
 $("dxc-reload").onclick = () => { if (!ocupado) dxcAtualiza(); };
 $("dxc-toggle").onclick = async () => {
   if (ocupado) return;
-  const ativando = $("dxc-toggle").textContent.indexOf("Ativar") >= 0;
+  if (!dxcLido) { logLinha("!! DXC2: estado ainda não lido — tente de novo"); dxcAtualiza(); return; }
+  const ativando = !dxcAtivo;
   if (!(await fbNaoImprimindo())) { logLinha("!! DXC2: impressão em andamento — abortado"); return; }
   if (!confirm((ativando ? "ATIVAR" : "DESATIVAR") + " o perfil DXC2? Vai editar o box.cfg (com backup) e REINICIAR o firmware.")) return;
   trava(true);
@@ -2773,8 +2776,10 @@ $("belt-set").onclick = async () => {
   if (!(await fbNaoImprimindo())) { logLinha("!! impressão em andamento — abortado"); return; }
   const x = String($("belt-x").value).trim(), y = String($("belt-y").value).trim();
   const cmds = [];
-  if (/^\d+(\.\d+)?$/.test(x)) cmds.push(["mdlx", "X", x]);
-  if (/^\d+(\.\d+)?$/.test(y)) cmds.push(["mdly", "Y", y]);
+  const fora = v => v !== "" && !(/^\d+(\.\d+)?$/.test(v) && +v >= 20 && +v <= 200);
+  if (fora(x) || fora(y)) { logLinha("!! tensão fora da faixa (20 a 200 N)"); return; }
+  if (x) cmds.push(["mdlx", "X", x]);
+  if (y) cmds.push(["mdly", "Y", y]);
   if (!cmds.length) { logLinha("!! informe a tensão de X e/ou Y"); return; }
   if (!confirm("Aplicar tensão " + cmds.map(c => c[1] + "=" + c[2] + "N").join(" ") + "? Re-tensiona a correia (mecânico). Faça um G28 depois.")) return;
   trava(true);
@@ -2824,14 +2829,14 @@ async function spScan(){
     const r = await spAdmin("GET", "scan");
     const achados = r.encontrados || [];
     if (!achados.length) {
-      lista.innerHTML = '<div class="sp-vazio">nenhum servidor Spoolman encontrado em ' + (r.subnet||"?") + '.x<br>verifique se o container esta rodando</div>';
+      lista.innerHTML = '<div class="sp-vazio">nenhum servidor Spoolman encontrado em ' + escHtml(r.subnet||"?") + '.x<br>verifique se o container esta rodando</div>';
       return;
     }
     lista.innerHTML = "";
     achados.forEach(a => {
       const el = document.createElement("div");
       el.className = "sp-hit";
-      el.innerHTML = svgIc("server") + '<span class="hit-url">' + a.url + '</span><span class="hit-v">v' + (a.versao||"?") + '</span>';
+      el.innerHTML = svgIc("server") + '<span class="hit-url">' + escHtml(a.url) + '</span><span class="hit-v">v' + escHtml(a.versao||"?") + '</span>';
       el.onclick = () => {
         lista.querySelectorAll(".sp-hit").forEach(x => x.classList.remove("sel"));
         el.classList.add("sel"); $("sp-url-in").value = a.url; spEscolhido = a.url;
@@ -2853,11 +2858,13 @@ async function spSalvar(){
     logLinha("[SPOOLMAN] servidor gravado: " + r.server + " (Moonraker reiniciando)");
     $("spdlg").close();
     setStatus("Moonraker reiniciando...", "aplicando o novo servidor Spoolman", "busy");
-    for (let i = 0; i < 20; i++) {
+    let voltou = false;
+    for (let i = 0; i < 20 && !voltou; i++) {
       await new Promise(res => setTimeout(res, 1500));
-      try { const ok = await fetch(base + "/server/info"); if (ok.ok) break; } catch(e) {}
+      try { voltou = (await fetch(base + "/server/info")).ok; } catch(e) {}
     }
-    setStatus("Pronta", "Spoolman reconfigurado", "on");
+    if (voltou) setStatus("Pronta", "Spoolman reconfigurado", "on");
+    else setStatus("Moonraker não voltou", "aguarde e atualize a página", "busy");
     spRender(); fbSpoolman().then(fbAtualiza);
   } catch(e) { logLinha("!! falha ao salvar: " + e.message); setStatus("Falha ao salvar", e.message, "err"); }
   finally { ocupaBotao(btn, false); }
@@ -3381,12 +3388,12 @@ async function papelPrep(mesaQuente){
 // wizard passariam a ser compensados por uma superfície velha — bloqueia e
 // manda re-Iniciar (que zera offset e limpa o mesh de novo).
 async function papelZreal(){
-  const q = await rpc("printer.objects.query", {objects:{toolhead:["position"], gcode_move:["homing_origin"], bed_mesh:["profile_name"]}});
+  const q = await rpc("printer.objects.query", {objects:{gcode_move:["homing_origin","gcode_position"], bed_mesh:["profile_name"]}});
   const off = (((q.status.gcode_move||{}).homing_origin)||[0,0,0])[2] || 0;
   const mesh = ((q.status.bed_mesh||{}).profile_name) || "";
   if (Math.abs(off) > 0.0005 || mesh !== (papelComMesh ? "default" : ""))
     throw new Error("estado mudou (offset Z=" + off.toFixed(3) + (mesh ? ", mesh '" + mesh + "' ativo" : "") + ") — o Klipper reiniciou ou um offset salvo foi aplicado. Aperte Iniciar de novo antes de continuar");
-  const p = (q.status.toolhead||{}).position;
+  const p = (q.status.gcode_move||{}).gcode_position;
   if (!Array.isArray(p)) throw new Error("nao consegui ler a posicao do toolhead");
   papelZlive = p[2];
   const pzl = $("papel-zlive"); if (pzl) pzl.textContent = papelZlive.toFixed(3);
@@ -3535,8 +3542,16 @@ $("off").onclick = () => roda("TURN_OFF_HEATERS", "Desligando aquecedores", 1);
 
 async function ligaCamera(){
   const st = $("camst"), v = $("cam");
+  let pc;
+  // caiu (impressora reiniciou, rede): tenta de novo em vez de congelar o quadro dizendo "ao vivo"
+  const deNovo = msg => { st.textContent = msg + " — tentando de novo"; pc.close(); setTimeout(ligaCamera, 10000); };
   try {
-    const pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+    pc = new RTCPeerConnection({iceServers:[]});
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") deNovo("câmera caiu");
+      else if (pc.connectionState === "disconnected") st.textContent = "câmera sem sinal";
+      else if (pc.connectionState === "connected") st.textContent = "ao vivo — 1080p @15fps";
+    };
     pc.ontrack = ev => { v.srcObject = ev.streams[0]; st.textContent = "ao vivo — 1080p @15fps"; };
     pc.onicecandidate = async ev => {
       if (ev.candidate !== null) return;
@@ -3548,7 +3563,7 @@ async function ligaCamera(){
         const ans = JSON.parse(atob(await resp.text()));
         if (ans.type === "answer") await pc.setRemoteDescription(new RTCSessionDescription(ans));
         else throw new Error("resposta inesperada");
-      } catch(e) { st.textContent = "câmera indisponível: " + e.message; }
+      } catch(e) { deNovo("câmera indisponível: " + e.message); }
     };
     pc.addTransceiver("video", {direction: "sendrecv"});
     const d = await pc.createOffer();
@@ -4484,7 +4499,7 @@ $("zw-start").onclick = async () => {
     "Z-offset: preparando como o print + patch", 30 + soak, () => leCalib());
 };
 $("zw-redraw").onclick = () => {
-  if (ocupado) return;
+  if (ocupado || !podeMover()) return;
   roda(zwPatch(), "Z-offset: redesenhando patch", 5, () => leCalib());
 };
 $("zw-save").onclick = () => { if (!ocupado) zcSalvar(); };
@@ -5324,14 +5339,16 @@ $("fwrestart").onclick = async () => {
   setStatus("Reiniciando o firmware...", "aguarde o Klipper voltar", "busy");
   try {
     await fetch(base + "/printer/firmware_restart", {method:"POST"});
-    for (let i = 0; i < 30; i++) {
+    let pronto = false;
+    for (let i = 0; i < 30 && !pronto; i++) {
       await new Promise(r => setTimeout(r, 2500));
       try {
         const d = await (await fetch(base + "/printer/info")).json();
-        if (d.result && d.result.state === "ready") break;
+        pronto = !!d.result && d.result.state === "ready";
       } catch(e) {}
     }
-    setStatus("Pronta", "firmware reiniciado", "on");
+    if (pronto) setStatus("Pronta", "firmware reiniciado", "on");
+    else setStatus("O firmware não ficou pronto", "veja o console e o estado da impressora", "err");
     render().catch(()=>{}); leCalib();
   } catch(e) { setStatus("Falha no restart", e.message, "err"); }
   finally { ocupaBotao(btn, false); }
@@ -5385,7 +5402,7 @@ function objsSub(){
     heater_bed:["temperature","target"], extruder:["temperature","target"],
     idle_timeout:["state"], display_status:["message"], "output_pin LED":["value"],
     toolhead:["position","homed_axes"],
-    print_stats:["state","filename","filament_used"], gcode_move:["homing_origin"]   // barra de 1a camada + conferencia CFS
+    print_stats:["state","filename","filament_used","total_duration"], gcode_move:["homing_origin","gcode_position"]   // barra de 1a camada + conferencia CFS
   };
   SENSORES.forEach(s => { if (!o[s.obj]) o[s.obj] = null; });
   return o;

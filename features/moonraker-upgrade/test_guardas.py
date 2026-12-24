@@ -87,6 +87,10 @@ d.server = Server()
 for chave, valor in (("check_cut_pos_x_min", "-95"), ("Tn_extrude_temp", "999"), ("Tn_retrude", "18")):
     assert "faixa" in recusa(lambda: d._set(Req(key=chave, value=valor)))
 assert set(dxc.FAIXAS) == set(dxc.WHITELIST)
+# DXC2 ja ativo: "ativar" nao toca no box.cfg (BOX_CFG nem existe no PC)
+ativo_real, dxc._ativo = dxc._ativo, lambda: True
+assert d._enable()["aviso"] == "ja ativo"
+dxc._ativo = ativo_real
 
 # Spoolman: URL com quebra de linha nao chega no moonraker.conf; gravacao mantem o resto
 pasta = tempfile.mkdtemp()

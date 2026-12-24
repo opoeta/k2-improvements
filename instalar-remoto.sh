@@ -24,11 +24,11 @@ SSH_OPTS="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
 # Usa sshpass se existir (senha padrao da Creality); senao pede a senha
 if command -v sshpass >/dev/null 2>&1; then
     SSH="sshpass -p $SENHA_PADRAO ssh $SSH_OPTS root@$IP"
-    SCP="sshpass -p $SENHA_PADRAO scp $SSH_OPTS"
+    SCP="sshpass -p $SENHA_PADRAO scp -O $SSH_OPTS"
 else
     echo "I: sshpass nao encontrado - a senha ($SENHA_PADRAO) sera pedida ate 2x"
     SSH="ssh $SSH_OPTS root@$IP"
-    SCP="scp $SSH_OPTS"
+    SCP="scp -O $SSH_OPTS"
 fi
 
 echo "==> Testando conexao com $IP"
