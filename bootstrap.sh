@@ -413,6 +413,13 @@ EOF
     remote() { $SSH "root@$PRINTER_IP" "$@"; }
 fi
 
+# Impressora com o fork do k2 (tarball, sem .git): este instalador moveria a pasta e os
+# cfg do Klipper ficariam apontando para o nada.
+if remote "test -f /mnt/UDISK/.k2-version"; then
+    echo "ERROR: esta impressora ja tem o k2-improvements (comando k2). Use: k2 update"
+    exit 1
+fi
+
 if [ "$LOCAL_MODE" = "1" ]; then
     echo "I: local-mode probe (skipping SSH)"
     remote "true" || {

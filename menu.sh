@@ -4,6 +4,7 @@
 set -u
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+sh "$SCRIPT_DIR/scripts/guarda_rota_antiga.sh" "$SCRIPT_DIR" || exit 1
 INSTALLER_DIR="$SCRIPT_DIR"
 export INSTALLER_DIR
 

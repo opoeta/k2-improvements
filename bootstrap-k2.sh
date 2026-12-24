@@ -73,9 +73,11 @@ mkdir -p "$DEST.tmp"
 tar xzf "$TGZ" -C "$DEST.tmp"
 # o tarball do GitHub extrai como <repo>-main/
 [ -f "$DEST.tmp"/*/no-carto-k2.sh ] || { echo "E: pacote incompleto - nada foi apagado."; exit 1; }
-rm -rf "$DEST"
+# troca por rename: uma queda de energia no meio nao apaga a instalacao antiga
+rm -rf "$DEST.old"
+[ ! -e "$DEST" ] || mv "$DEST" "$DEST.old"
 mv "$DEST.tmp"/*/ "$DEST"
-rm -rf "$DEST.tmp" "$TGZ"
+rm -rf "$DEST.tmp" "$DEST.old" "$TGZ"
 chmod +x "$DEST"/*.sh 2>/dev/null || true
 
 echo "==> Rodando pre-verificacao"

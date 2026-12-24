@@ -174,6 +174,8 @@ class K2CfsEdit:
         tmin_def, tmax_def = TEMPS.get(base, (190, 260))
         tmin = int(web_request.get_int("minTemp", tmin_def))
         tmax = int(web_request.get_int("maxTemp", tmax_def))
+        if not 0 < tmin <= tmax <= 350:
+            raise self.server.error("temperatura invalida (esperado 0 < min <= max <= 350)", 400)
         pressao = str(web_request.get_str("pressure", "")).strip()
         # vai pro JSON do firmware: so numero de 0 a 1
         if pressao and not (re.match(r"^\d*\.?\d+$", pressao) and float(pressao) <= 1):

@@ -94,12 +94,13 @@ run_step macros/orca_sync   features/macros/orca-filament-sync/install.sh
 # camera legada (registro webrtc-creality no DB) - substituida pelo
 # moonraker-upgrade, que traz a [webcam Default] via iframe
 #run_step camera             features/camera/install.sh
-run_step moonraker_upgrade  features/moonraker-upgrade/install.sh
+# os dois passos que baixam da internet: falha num deles nao pula os demais
+MOONRAKER_FALHOU=0
+FLUIDD_FALHOU=0
+run_step moonraker_upgrade  features/moonraker-upgrade/install.sh || MOONRAKER_FALHOU=1
 # ultima release oficial do Fluidd (fluidd-core) no lugar do build da Creality;
 # ja reinstala a nivela_web por cima — o run_step seguinte fica como garantia
-# falha de download deixa o Fluidd atual e NAO pode pular os passos seguintes (kamp, dxc2...);
-# o update sai com erro no fim, pra ser repetido
-FLUIDD_FALHOU=0
+# falha de download deixa o Fluidd atual; o update sai com erro no fim, pra ser repetido
 run_step fluidd_upstream    features/fluidd-upstream/install.sh || FLUIDD_FALHOU=1
 run_step nivela_web         features/nivela_web/install.sh
 # camera no Fluidd (WebRTC) - depois do fluidd_upstream pra nao ser sobrescrita
@@ -127,7 +128,9 @@ run_step kamp               features/kamp-adaptive-purge/install.sh
 # ---------- Reset dos motores/MCU ----------
 trap - EXIT INT TERM HUP
 reset_final
-[ "$FLUIDD_FALHOU" = 0 ] || { echo "E: o Fluidd NAO foi atualizado; o resto foi instalado. Rode k2 update de novo."; exit 1; }
+[ "$MOONRAKER_FALHOU" = 0 ] || echo "E: o moonraker_upgrade FALHOU; o resto foi instalado. Rode k2 update de novo."
+[ "$FLUIDD_FALHOU" = 0 ] || echo "E: o Fluidd NAO foi atualizado; o resto foi instalado. Rode k2 update de novo."
+[ "$MOONRAKER_FALHOU$FLUIDD_FALHOU" = 00 ] || exit 1
 
 echo ""
 echo "============================================"

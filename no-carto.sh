@@ -3,6 +3,7 @@
 set -xe
 
 SCRIPT_DIR=$(readlink -f $(dirname ${0}))
+sh "${SCRIPT_DIR}/scripts/guarda_rota_antiga.sh" "${SCRIPT_DIR}" || exit 1
 
 install_feature() {
     FEATURE=${1}

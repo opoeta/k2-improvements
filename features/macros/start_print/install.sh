@@ -24,7 +24,8 @@ python ${SCRIPT_DIR}/../../../scripts/ensure_included.py \
 # - Se o existente aponta pra /tmp (tmpfs, ex. motor-state-guard), ABORTA alto:
 #   os offsets salvos morreriam a cada desligamento - o oposto do prometido.
 SV_FILES=""
-for f in $(find -L ~/printer_data/config -type f -name '*.cfg' 2>/dev/null); do
+# o nosso save_vars.cfg fica fora da busca: se o include sumiu do main.cfg, volta
+for f in $(find -L ~/printer_data/config -type f -name '*.cfg' ! -path '*/custom/save_vars.cfg' 2>/dev/null); do
     grep -qE '^\[save_variables\]' "$f" 2>/dev/null && SV_FILES="$SV_FILES $f" || true
 done
 if [ -n "$SV_FILES" ]; then

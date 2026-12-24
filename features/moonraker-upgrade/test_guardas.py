@@ -87,6 +87,10 @@ d.server = Server()
 for chave, valor in (("check_cut_pos_x_min", "-95"), ("Tn_extrude_temp", "999"), ("Tn_retrude", "18")):
     assert "faixa" in recusa(lambda: d._set(Req(key=chave, value=valor)))
 assert set(dxc.FAIXAS) == set(dxc.WHITELIST)
+# DXC2 ja ativo: "ativar" nao toca no box.cfg (BOX_CFG nem existe no PC)
+ativo_real, dxc._ativo = dxc._ativo, lambda: True
+assert d._enable()["aviso"] == "ja ativo"
+dxc._ativo = ativo_real
 
 # Spoolman: URL com quebra de linha nao chega no moonraker.conf; gravacao mantem o resto
 pasta = tempfile.mkdtemp()
@@ -109,4 +113,9 @@ for ruim in ("", "PLA;M112", "PLA\nG28", "-PLA", "X" * 21):
     assert "materialType" in edita(ruim), ruim
 for bom in ("pla", "PETG-CF", "Hyper PLA", "PLA+", "PA6-CF", " abs "):
     assert "arquivos do box" in edita(bom), bom
+temps = lambda a, b: recusa(lambda: asyncio.run(c._edita(
+    Req(tnn="T1A", materialType="PLA", color="#112233", minTemp=a, maxTemp=b))))
+for a, b in ((0, 240), (-5, 240), (250, 240), (190, 999)):
+    assert "temperatura" in temps(a, b), (a, b)
+assert "arquivos do box" in temps(190, 240) and "arquivos do box" in temps(350, 350)
 print("OK")
