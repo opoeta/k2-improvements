@@ -82,6 +82,10 @@ async def main():
     assert s.db.d["entradas"][-1]["codigo"] is None and s.db.d["slots"]["T1B"]["falhas"] == 1
     await c._queda()
     assert s.db.d["entradas"][-1]["tipo"] == "queda" and s.db.d["slots"]["T1B"]["falhas"] == 2
+    c._inicio()
+    c._resposta('!! {"code":"key60", "msg":"Internal error"}')
+    await c._queda()  # codigo de 2 digitos tambem entra
+    assert s.db.d["entradas"][-1]["codigo"] == "key60"
     n = len(s.db.d["entradas"])
     await c._queda()  # fora de impressao: nada
     await c._erro()

@@ -13,8 +13,9 @@ scp -O -q "root@${Ip}:/mnt/UDISK/creality/userdata/log/master-server.log*" $past
 if ($LASTEXITCODE -ne 0) { Write-Warning "master-server.log nao copiado" }
 scp -O -q "root@${Ip}:/mnt/UDISK/creality/userdata/fault_code/fault_code_info.json" $pasta
 if ($LASTEXITCODE -ne 0) { Write-Warning "fault_code_info.json nao copiado" }
-# klippy.log passa de 170 MB por dia: so o final
-ssh "root@$Ip" "tail -n 100000 /mnt/UDISK/printer_data/logs/klippy.log" | Set-Content -Encoding utf8 (Join-Path $pasta "klippy-final.log")
+# klippy.log do dia inteiro (ate ~170 MB): 100 mil linhas do final cobriam so ~2 h e a falha
+# da madrugada ja nao estava la. Os dias anteriores ficam na impressora por 5 dias.
+scp -O -q "root@${Ip}:/mnt/UDISK/printer_data/logs/klippy.log" $pasta
 if ($LASTEXITCODE -ne 0) { Write-Warning "klippy.log nao copiado" }
 
 Get-ChildItem $pasta | Select-Object Name, Length

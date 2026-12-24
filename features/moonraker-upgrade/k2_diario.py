@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 NS = "k2_diario"
 MAX_ENTRADAS = 100
 INTERVALO = 10.0  # uma troca de filamento leva bem mais que isso
-COD = re.compile(r"key\d{3}")
+COD = re.compile(r"key\d+")  # key60/key22 tem 2 digitos
 OBJETOS = {
     "print_stats": None,
     "extruder": ["temperature", "target"],
@@ -91,6 +91,9 @@ class K2Diario:
         reg("job_state:cancelled", self._fim)
         reg("job_state:standby", self._fim)
         reg("server:klippy_shutdown", self._queda)
+        # Klipper reiniciado no meio do print (sem shutdown): so encerra, senao "imprimindo"
+        # ficava preso e um shutdown ocioso depois virava queda falsa
+        reg("server:klippy_disconnect", self._fim)
 
     def _resposta(self, resposta: str) -> None:
         if resposta.startswith("!!") or COD.search(resposta):
