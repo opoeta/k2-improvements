@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_guardas.py - guardas dos componentes, sem Moonraker nem impressora:
 recurso nao troca durante print, chave do DXC2 fora da faixa, URL do Spoolman com
-quebra de linha."""
+quebra de linha, material do slot do CFS fora do padrao."""
 import asyncio
 import importlib
 import os
@@ -21,6 +21,7 @@ sys.modules["mk.common"] = common
 feats = importlib.import_module("mk.comp.k2_features")
 dxc = importlib.import_module("mk.comp.k2_dxc2")
 spool = importlib.import_module("mk.comp.spoolman_admin")
+cfs = importlib.import_module("mk.comp.k2_cfs_edit")
 
 
 class Recusou(Exception):
@@ -99,4 +100,13 @@ assert open(conf).read() == "[server]\nport: 7125\n"
 asyncio.run(s._handle_config(Req(server="10.0.0.2:7912")))
 assert "port: 7125" in open(conf).read() and "server: http://10.0.0.2:7912" in open(conf).read()
 assert open(conf + ".bak-admin").read() == "[server]\nport: 7125\n" and not os.path.exists(conf + ".tmp")
+# CFS: material estranho e recusado antes de abrir os JSONs do firmware; os que o cliente
+# e a pagina antiga mandam passam da validacao (no PC param na falta dos arquivos do box)
+c = cfs.K2CfsEdit.__new__(cfs.K2CfsEdit)
+c.server = Server()
+edita = lambda mat: recusa(lambda: asyncio.run(c._edita(Req(tnn="T1A", materialType=mat, color="#112233"))))
+for ruim in ("", "PLA;M112", "PLA\nG28", "-PLA", "X" * 21):
+    assert "materialType" in edita(ruim), ruim
+for bom in ("pla", "PETG-CF", "Hyper PLA", "PLA+", "PA6-CF", " abs "):
+    assert "arquivos do box" in edita(bom), bom
 print("OK")

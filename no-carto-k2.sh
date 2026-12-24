@@ -97,7 +97,10 @@ run_step macros/orca_sync   features/macros/orca-filament-sync/install.sh
 run_step moonraker_upgrade  features/moonraker-upgrade/install.sh
 # ultima release oficial do Fluidd (fluidd-core) no lugar do build da Creality;
 # ja reinstala a nivela_web por cima — o run_step seguinte fica como garantia
-run_step fluidd_upstream    features/fluidd-upstream/install.sh
+# falha de download deixa o Fluidd atual e NAO pode pular os passos seguintes (kamp, dxc2...);
+# o update sai com erro no fim, pra ser repetido
+FLUIDD_FALHOU=0
+run_step fluidd_upstream    features/fluidd-upstream/install.sh || FLUIDD_FALHOU=1
 run_step nivela_web         features/nivela_web/install.sh
 # camera no Fluidd (WebRTC) - depois do fluidd_upstream pra nao ser sobrescrita
 run_step camera_fix         features/camera-fix/install.sh
@@ -124,6 +127,7 @@ run_step kamp               features/kamp-adaptive-purge/install.sh
 # ---------- Reset dos motores/MCU ----------
 trap - EXIT INT TERM HUP
 reset_final
+[ "$FLUIDD_FALHOU" = 0 ] || { echo "E: o Fluidd NAO foi atualizado; o resto foi instalado. Rode k2 update de novo."; exit 1; }
 
 echo ""
 echo "============================================"

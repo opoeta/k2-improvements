@@ -2092,7 +2092,8 @@ $("fb-ed-ok").onclick = async () => {
   const tmin = parseInt($("fb-ed-tmin").value, 10), tmax = parseInt($("fb-ed-tmax").value, 10);
   if (!isNaN(tmin)) corpo.minTemp = tmin;
   if (!isNaN(tmax)) corpo.maxTemp = tmax;
-  const pa = $("fb-ed-pa").value.trim();
+  // virgula decimal: o servidor so aceita ponto (recusava a edicao inteira com "0,04")
+  const pa = $("fb-ed-pa").value.trim().replace(",", ".");
   if (pa) corpo.pressure = pa;
   try {
     const r = await fetch(base + "/server/k2/cfs/edit", {method:"POST",
@@ -2106,7 +2107,7 @@ $("fb-ed-ok").onclick = async () => {
     // do card so ia pro JSON do CFS e nunca chegava na impressao. Chave saneada
     // [a-z0-9_] (START_PRINT casa pelo material-base: PETG-CF -> petg). Flow NAO
     // entra aqui de proposito: o fatiador ja assa o flow no gcode (M221 duplicaria).
-    if (pa && pa !== $("fb-ed-pa").dataset.orig && /^-?\d+(\.\d+)?$/.test(pa)) {
+    if (pa && parseFloat(pa) !== parseFloat($("fb-ed-pa").dataset.orig) && /^-?\d+(\.\d+)?$/.test(pa)) {
       const matBase = String(corpo.materialType || "").toLowerCase().split('-')[0].split(' ')[0].replace(/[^a-z0-9_]/g, "");
       if (matBase) {
         try { await gcode("SAVE_VARIABLE VARIABLE=pa_" + matBase + " VALUE=" + pa, 1);
@@ -2493,7 +2494,8 @@ $("dxc-tools").addEventListener("click", async ev => {
   const cmd = b.dataset.dxcTool; if (!cmd) return;
   if (!(await fbNaoImprimindo())) { logLinha("!! impressão em andamento — abortado"); return; }
   if (!confirm("Rodar " + cmd + "? Move o hardware do DXC2/CFS.")) return;
-  roda(cmd === "DXC2_END_UNLOAD" ? DXC_UNLOAD : cmd, "DXC2: " + cmd, 12, () => dxcAtualiza());
+  const pre = /^T\d$/.test(cmd) ? await prefixoHome() : "";   // mesmo G28 do Carregar e do assistente quando falta home
+  roda(pre + (cmd === "DXC2_END_UNLOAD" ? DXC_UNLOAD : cmd), "DXC2: " + cmd, 12, () => dxcAtualiza());
 });
 // zera o contador de tentativas: sem isso o macro recusa depois de 2 usos
 const DXC_UNLOAD = "SET_GCODE_VARIABLE MACRO=DXC2_END_UNLOAD VARIABLE=attempts VALUE=0\nDXC2_END_UNLOAD";
@@ -4480,7 +4482,8 @@ $("zw-redraw").onclick = () => {
 $("zw-save").onclick = () => { if (!ocupado) zcSalvar(); };
 $("zw-end").onclick = () => {
   if (ocupado) return;
-  roda("G91\nG1 Z10 F600\nG90\nTURN_OFF_HEATERS", "Encerrando assistente (bico levantado, aquecedores off)", 3, () => leCalib());
+  // TURN_OFF_HEATERS primeiro: se o Z falhar (sem home), o bico nao fica ligado
+  roda("TURN_OFF_HEATERS\nG91\nG1 Z10 F600\nG90", "Encerrando assistente (bico levantado, aquecedores off)", 3, () => leCalib());
 };
 // material auto-detectado do slot CARREGADO do CFS (box.T1.filament + same_material);
 // o select continua manual — auto so pre-seleciona quando reconhece. Retry cobre o

@@ -28,6 +28,14 @@ web completa, integração CFS ↔ Spoolman.
 - **NAS Asustor**: `10.10.1.254` — Docker rodando **Spoolman 0.23.1** em `:7912`
 - Credenciais SSH: `CLAUDE.local.md` (não versionado)
 
+## Central nativa no Fluidd (dez/2026)
+
+A Central tambem existe dentro do Fluidd: `http://10.10.1.240:4408/#/central` (abas Nivelamento,
+Calibracao, DXC2, Diagnostico e Diario). Fonte: fork `opoeta/fluidd`, branch `k2-native` (no PC:
+`D:\k2-plus\calibrador\fluidd-k2`). A versao instalada e travada por `TAG`/`SHA` em
+`features/fluidd-upstream/install.sh`: publicar = release no fork + atualizar os dois + PR + `k2 update`.
+O `calibra.html` continua instalado; correcao de logica precisa valer nos dois.
+
 ## ⚠️ ARMADILHA: a página é `calibra.html`, não `nivela.html`
 
 - **Fonte:** `features/nivela_web/calibra.html` → instalado em `/usr/share/fluidd/calibra.html`
@@ -58,7 +66,7 @@ devem ser **idempotentes** (`grep -q` antes de acrescentar).
    (`NoneType &= int`) e o Klipper cai (`key171` + `key60`). Recupera com `FIRMWARE_RESTART`.
    **→ MITIGADO (jul/2026):** feature `macros/box_guard` intercepta o comando via
    `rename_existing` (ADDR/NUM vazios = no-op logado); a Central pede confirmação no botão
-   e mostra "Recuperar (FIRMWARE_RESTART)" se cair. Validar no 1º `k2 update`.
+   e mostra "Recuperar (FIRMWARE_RESTART)" se cair. Validado em 24/12/2026: o log mostra `ignorado: ADDR/NUM vazios` e o Klipper segue ready.
 2. **O daemon do Docker no NAS cai sozinho** (já caiu 2×). Quando cai, o Spoolman some e o
    Moonraker mostra `spoolman_connected: false`. Comando pra subir em `CLAUDE.local.md`.
 3. Containers `prometheus` e `PufferPanel` ficam em restart loop no NAS — fora de escopo.
@@ -103,6 +111,12 @@ devem ser **idempotentes** (`grep -q` antes de acrescentar).
    com `scripts/mcu_reset.py` (`FIRMWARE_RESTART`) e o SALVAR da Central faz o mesmo apos o
    `SAVE_CONFIG`. `SAVE_CONFIG`/`RESTART` pelo Fluidd ou console **nao** estao cobertos: desligue
    na chave antes do home.
+
+12. **Nao religue o sensor do cabecote durante o print (24/12/2026).** Com o CFS o firmware
+   mantem `filament_sensor` desligado (o `master-server.log` mostra `enabled = 1` no boot e
+   `enabled = 0` ~20 s depois). Ligado, a descarga do `END_PRINT` acontece com o print ainda em
+   `printing` = runout = pausa falsa no fim de todo print de 1 cor. O `LINE_PURGE` ja fez isso por
+   cerca de 1 h (PR #95, corrigido no #96); nenhuma impressao rodou nesse intervalo.
 
 ## Fatos técnicos que NÃO devem ser redescobertos
 
@@ -168,6 +182,12 @@ curl http://10.10.1.240:7125/server/spoolman_admin/scan       # achar Spoolman n
 pesquisa do CFS no OrcaSlicer, receitas de curl. **Leia sob demanda.**
 
 ## Pendências (nada de código bloqueado — tudo está no ar)
+
+- **Aberto em 24/12/2026 (depende do dono na impressora):** (a) extrudar 100 mm no card 8 e medir
+  a sobra (`key846` pausou 2 pecas longas; a roda do CFS mede ~2% menos que o E) antes de mexer em
+  `rot_dist`/fluxo; (b) imprimir 1 cor e conferir que termina sem pausa e que a aba Diario registra;
+  (c) Spoolman fora do ar (subir o Docker no NAS); (d) testes com peca de
+  `docs/REVISAO-FABLE-2026-12-24.md`. CFS 1 estava com 55% de umidade.
 
 - **Mesh x PR Touch — RESOLVIDO (08/12/2026): a sonda mede CERTO, use o mesh a 100%.** A mesa é
   abaulada de verdade (cantos ≈ 0,65 mm abaixo do centro: pilha de folhas medida no paquímetro,

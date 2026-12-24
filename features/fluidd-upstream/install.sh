@@ -34,8 +34,8 @@ COMP=/usr/share/moonraker/components
 MUDOU=0
 
 OWNER=opoeta
-TAG=v1.38.3-k2.6
-SHA=88556eb5a21c973d23abe9927bd580bbc686c50572b1b66d546a82643190454d
+TAG=v1.38.3-k2.7
+SHA=d71c22f40c6d4986e551d51865d0f35d802999a11cfacabcfe2fe11ab13fee33
 if [ -f /mnt/UDISK/.k2-fluidd-oficial ]; then
     OWNER=fluidd-core
     SHA=""

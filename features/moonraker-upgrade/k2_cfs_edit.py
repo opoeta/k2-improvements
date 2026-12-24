@@ -162,6 +162,9 @@ class K2CfsEdit:
         if not re.match(r"^T[1-4][A-D]$", tnn):
             raise self.server.error("tnn invalido (esperado T1A..T4D)", 400)
         mat = web_request.get_str("materialType").upper().strip()
+        # vai pro JSON do firmware e pra 9999: mesma regra do cliente (cfsEditCorpo)
+        if not re.match(r"^[A-Z0-9][A-Z0-9 +-]{0,19}$", mat):
+            raise self.server.error("materialType invalido", 400)
         cor = web_request.get_str("color").strip()
         if not re.match(r"^#[0-9a-fA-F]{6}$", cor):
             raise self.server.error("color invalida (esperado #RRGGBB)", 400)
