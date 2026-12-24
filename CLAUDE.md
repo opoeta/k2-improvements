@@ -146,6 +146,8 @@ devem ser **idempotentes** (`grep -q` antes de acrescentar).
 - **Componentes próprios** (em `features/moonraker-upgrade/`, copiados pelo `install.sh`):
   - `spoolman_admin.py` → `/server/spoolman_admin/config` (GET/POST) e `/scan` (GET)
   - `k2_info.py` → `/server/k2/info` → `{firmware, board, modelo, modelo_cod}`
+  - `k2_diario.py` → sem endpoint: grava pausas/erros do print e trocas por slot no banco do
+    Moonraker (`namespace=k2_diario`); a aba Diário da Central lê.
   - `k2_resonances.py` → `/server/k2/resonances` (lista os CSVs de
     TEST_RESONANCES/SHAPER_CALIBRATE em `/tmp`) e `/server/k2/resonances/csv?nome=X`
     (colunas + dados) — a Central desenha os gráficos com isso.

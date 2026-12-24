@@ -164,6 +164,17 @@ JINFO
     MUDOU=1
     echo "I: [k2_info] ativado (versao do firmware da impressora)"
 fi
+# k2_diario: registra pausas/erros da impressao e trocas por slot (so observa).
+if [ -f "${FEAT_DIR}/k2_diario.py" ]; then
+    cp "${FEAT_DIR}/k2_diario.py" /usr/share/moonraker/components/k2_diario.py
+    echo "I: componente k2_diario.py copiado"
+    MUDOU=1
+    if ! grep -q '^\[k2_diario\]' ${CONF}; then
+        printf '\n[k2_diario]\n' >> ${CONF}
+        echo "I: [k2_diario] ativado (diario de falhas)"
+    fi
+fi
+
 # k2_dxc2: ativa/desativa o perfil DXC2 no [box] do box.cfg (stock<->DXC2,
 # com backup) e edita chaves de calibracao. Gerencia o include do dxc2.cfg.
 if [ -f "${FEAT_DIR}/k2_dxc2.py" ]; then

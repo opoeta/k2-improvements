@@ -45,7 +45,8 @@ def linhas(tpl, printer, **params):
 def impressora(sv, carto=False, extra=True, objetos=(), torre=None, mesa=25.0):
     p = Obj({
         "gcode_macro _START_PRINT_VARS": Obj(heat_soak=0, offset_default=0, offset_pla=0,
-                                             soak_medio_min=10, soak_grande_min=20),
+                                             soak_medio_min=10, soak_grande_min=20, soak_pequeno_min=5),
+        "gcode_macro _K2_MALHA": Obj(t=0),
         "gcode_macro _K2_MESA_QUENTE": Obj(ref=0, minutos=0),
         "save_variables": Obj(variables=sv),
         "toolhead": Obj(homed_axes="xyz"),
@@ -163,11 +164,12 @@ def soak_tam(lado, sv=None, mesa=25.0, quente=(0, 0), bed=60, **extra):
     return len([l for l in ls if l.startswith("G4 P")])
 
 
-assert (soak_tam(100), soak_tam(150), soak_tam(200), soak_tam(251), soak_tam(320)) == (0, 0, 10, 20, 20)
+assert (soak_tam(100), soak_tam(150), soak_tam(200), soak_tam(251), soak_tam(320)) == (5, 5, 10, 20, 20)
 assert soak_tam(320, mesa=60.0, quente=(60.2, 1)) == 19, "mesa quente ha 1 min: espera o resto"
 assert soak_tam(320, mesa=60.0, quente=(60.2, 30)) == 0, "ja pre-aquecida"
 assert soak_tam(320, mesa=60.0, quente=(100, 30)) == 20, "tempo contado em outra temperatura nao vale"
 assert soak_tam(320, mesa=25.0, quente=(60, 30)) == 20, "mesa esfriou depois da contagem"
+assert soak_tam(100, mesa=60.0, quente=(60, 30)) == 0, "peca pequena em mesa ja pre-aquecida"
 assert soak_tam(100, bed=100) == 5 and soak_tam(320, bed=100) == 20, "ABS frio: no minimo 5 min"
 assert soak_tam(320, sv={"soak_min": 2}) == 2 and soak_tam(320, sv={"soak_min": 0}) == 0
 assert soak_tam(320, SOAK_TIME=0) == 0
@@ -192,6 +194,21 @@ assert ls[-1] == "UPDATE_DELAYED_GCODE ID=_K2_MESA_QUENTE_TICK DURATION=60"
 def avisos(sv):
     return [l for l in linhas(START, impressora(sv), ADAPTIVE=1, **A) if "sem Z-offset salvo" in l]
 assert avisos({}) and not avisos({"zoff_pla_textured_pei_plate": 0.1})
+
+# ---- idade da malha: marca depois de medir, avisa so se velha ----
+ls = linhas(START, impressora({}), ADAPTIVE=1, **A)
+assert ls.index("_K2_MALHA") > ls.index("BED_MESH_CALIBRATE ADAPTIVE=1")
+assert "_K2_MALHA" not in linhas(START, impressora({}), ADAPTIVE=0, **A), "perfil salvo nao conta"
+IDADE = corpo("macros/start_print/start_print.cfg", "gcode_macro _K2_MALHA_IDADE")
+
+
+def idade(t0, agora):
+    p = Obj({"gcode_macro _K2_MALHA": Obj(t=t0), "toolhead": Obj(estimated_print_time=agora)})
+    return [l for l in linhas(IDADE, p) if l.startswith("RESPOND")]
+
+
+assert idade(1000, 1000 + 45 * 60) and not idade(1000, 1000 + 4 * 60) and not idade(0, 9999999)
+assert not set("#;*") & set(idade(1000, 4000)[0].split("MSG=")[1])
 
 eco = depois(linhas(START, impressora({}), ADAPTIVE=1, PLATE='a"b#c;d*e', **A), 'STATUS_MSG PREFIX="[START_PRINT]:" MSG="Start')[0]
 assert eco.count('"') == 4 and not set("#;*") & set(eco), eco

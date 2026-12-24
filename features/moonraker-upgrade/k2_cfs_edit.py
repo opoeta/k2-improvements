@@ -172,6 +172,9 @@ class K2CfsEdit:
         tmin = int(web_request.get_int("minTemp", tmin_def))
         tmax = int(web_request.get_int("maxTemp", tmax_def))
         pressao = str(web_request.get_str("pressure", "")).strip()
+        # vai pro JSON do firmware: so numero de 0 a 1
+        if pressao and not (re.match(r"^\d*\.?\d+$", pressao) and float(pressao) <= 1):
+            raise self.server.error("pressure invalida (esperado 0..1)", 400)
 
         box_i = int(tnn[1]) - 1          # T1->0
         slot_i = ord(tnn[2]) - ord("A")  # A->0

@@ -4,7 +4,7 @@ Macros de CFS/DXC2 portados de Tinman-FP/Creality-K2-Plus-DXC2-Beacon (**só a
 parte de CFS/DXC2 — SEM o Beacon**, por decisão do projeto). Para a K2 Plus com
 o kit DXC2 instalado.
 
-## Estado: SCAFFOLD (ainda não ligado)
+## Estado: em uso desde 12/2026 (as seções abaixo descrevem o projeto original)
 - `dxc2.cfg` — overrides de T0–T7 (2 CFS), BOX_CUT_MATERIAL (double-cut),
   BOX_RETRUDE_MATERIAL (retry watchdog), QUIT_MATERIAL_RETRUDE_MATERIAL e o
   DXC2_END_UNLOAD com recuperação. **Inerte** até ser incluído pelo toggle.
