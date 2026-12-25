@@ -6,7 +6,7 @@
 <title>Central de Calibração — K2 Plus</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   /* ============ identidade visual do Fluidd (Vuetify dark) ============
      A cor primaria e o claro/escuro vem do PROPRIO Fluidd via Moonraker
@@ -502,9 +502,51 @@
   .pc-save { width:100%; min-height:54px; margin-top:8px; border:0; border-radius:10px;
              background:var(--warn); color:#111; font-size:1rem; font-weight:700; touch-action:manipulation; }
   .pc-save:disabled { opacity:.5; }
+
+  /* ============ visual do Voyager UI (?visual=voyager) ============
+     A pagina vira o miolo de um card do Voyager: mesmas superficies, cantos e
+     fonte; o tema e a cor de destaque vem do banco do Moonraker (voyager-ui).
+     &aba=<nome> fixa a secao, um card por ferramenta. */
+  body.voyager {
+    --bg:#1e2126; --card:#282c32; --card2:#31363d; --line:#3a4048; --glass:rgba(40,44,50,.96);
+    --txt:#ecebe7; --mut:#a8acb4; --dim:#8b919b; --ok:#56d39a; --warn:#f2c35b; --bad:#f06a6a;
+    --primary:#ff6b1a; --oa:#1a0b02; --elev:none; --elev2:none;
+    font-family:'Onest',system-ui,sans-serif; max-width:none; padding:0 4px 8px;
+  }
+  body.voyager.light {
+    --bg:#ffffff; --card:#f0f2f5; --card2:#e2e6eb; --line:#dde1e7; --glass:rgba(240,242,245,.96);
+    --txt:#1b1e23; --mut:#4f5664; --dim:#6b7280; --ok:#16804d; --warn:#8f6110; --bad:#d23f3f; --oa:#ffffff;
+  }
+  body.voyager .appbar, body.voyager .sysbar, body.voyager .sensores.topo { display:none; }
+  /* sem animacao de entrada: num card fora de foco ela parava no meio e a pagina ficava invisivel */
+  body.voyager *:not(.girando):not(.gauge-spin):not(.proximo) { animation:none !important; transition:none !important; }
+  body.voyager button {
+    font:600 .8rem 'Onest',system-ui,sans-serif; letter-spacing:0; text-transform:none;
+    border:1px solid var(--line); border-radius:9px;
+  }
+  body.voyager button.principal { background:var(--primary); border-color:var(--primary); color:var(--oa); }
+  body.voyager button.salvar { color:var(--oa); }
+  body.voyager button.perigo { color:var(--oa); }
+  body.voyager input[type=number], body.voyager input[type=text], body.voyager select { border-radius:9px; }
+  body.voyager .painel, body.voyager .statusbar, body.voyager .canto, body.voyager .sens { border-radius:7px; }
+  body.voyager .statusbar { padding:8px 12px; }
+  body.voyager h2 { font-size:.9rem; font-weight:700; letter-spacing:0; text-transform:none; margin:14px 0 6px; }
+  body.voyager #console { height:110px; font-family:'JetBrains Mono',ui-monospace,monospace; }
+  body.voyager.fixa #abas { display:none; }
+  body.voyager.fixa:not([data-card="imprimir"]) #pc,
+  body.voyager.fixa:not([data-card="imprimir"]) #cfs-alerta-ver { display:none !important; }
 </style>
 </head>
 <body>
+<script>
+// antes do resto pra pagina nao piscar com o visual do Fluidd
+const QUERY = new URLSearchParams(location.search);
+const VOYAGER = QUERY.get("visual") === "voyager";
+if (VOYAGER) {
+  document.body.classList.add("voyager");
+  if (QUERY.get("aba")) { document.body.classList.add("fixa"); document.body.dataset.card = QUERY.get("aba"); }
+}
+</script>
 <header class="appbar">
   <div class="appbar-title">
     <i data-ic="wrench"></i>
@@ -547,7 +589,7 @@
 </nav>
 
 <div class="aba" data-aba="imprimir" role="tabpanel">
-<h2><i data-ic="flame"></i> AQUECIMENTO</h2>
+<h2 data-voyager="fora"><i data-ic="flame"></i> AQUECIMENTO</h2>
 <div class="painel">
   <div class="lin">
     <label>Bico</label>
@@ -565,7 +607,7 @@
   </div>
 </div>
 
-<h2><i data-ic="move"></i> MOVIMENTO</h2>
+<h2 data-voyager="fora"><i data-ic="move"></i> MOVIMENTO</h2>
 <div class="painel">
   <div class="jog-wrap">
     <div class="jog-xy">
@@ -663,7 +705,7 @@
   <div class="dica" style="margin-top:4px">Grava no CFS e sincroniza <b>ao vivo</b> pela porta 9999 (tela + Orca, sem restart). Slot com tag RFID: a tag manda — use RFID pra reler.</div>
 </div>
 
-<h2><i data-ic="camera"></i> CÂMERA</h2>
+<h2 data-voyager="fora"><i data-ic="camera"></i> CÂMERA</h2>
 <!-- o mesmo visor do Fluidd (features/camera-fix): o firmware exige o SDP ajustado dele -->
 <iframe id="cam" src="camera.html" title="Câmera" style="display:block;width:100%;aspect-ratio:16/9;max-height:340px;border:0;border-radius:12px;background:#000"></iframe>
 <div class="luz-bar">
@@ -5464,7 +5506,32 @@ async function pintaNome(){
 // O Fluidd grava o tema no banco do Moonraker (namespace "fluidd", chave
 // uiSettings.theme). Formatos variam por versao: {isDark, currentTheme:{primary}}
 // ou {darkMode, color}. Mudou o tema la, a Central acompanha aqui.
+// no card do Voyager valem o claro/escuro e a cor de destaque de la
+async function pintaVoyager(){
+  try {
+    const r = await fetch(base + "/server/database/item?namespace=voyager-ui&key=settings");
+    if (!r.ok) return;                          // nada salvo: fica o escuro laranja
+    const t = (await r.json()).result.value || {};
+    const claro = t.theme === "light" || (t.theme === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+    document.body.classList.toggle("light", claro);
+    if (/^#[0-9a-f]{6}$/i.test(t.accent || "")) {
+      const raiz = document.body.style;
+      raiz.setProperty("--primary", claro ? "color-mix(in srgb, " + t.accent + " 80%, #000)" : t.accent);
+      raiz.setProperty("--primary-soft", t.accent + "29");
+      raiz.setProperty("--primary-glow", t.accent + "66");
+    }
+  } catch(e) {}
+}
+// Voyager ja tem temperaturas, movimento e camera: some com as secoes repetidas
+function enxugaVoyager(){
+  document.querySelectorAll('h2[data-voyager="fora"]').forEach(h => {
+    for (let el = h; el && (el === h || el.tagName !== "H2"); el = el.nextElementSibling) el.style.display = "none";
+  });
+  $("cam").remove();                            // sem segundo video aberto dentro do card
+}
+
 async function pintaTema(){
+  if (VOYAGER) return pintaVoyager();
   try {
     const r = await fetch(base + "/server/database/item?namespace=fluidd&key=uiSettings.theme");
     if (!r.ok) return;                          // sem tema salvo: fica o padrao
@@ -5626,6 +5693,7 @@ pintaSistema();
 // em aba escondida - redesenha ao abrir a aba.
 const ABA_LS = "central:aba";
 function abaMostra(nome){
+  if (VOYAGER && QUERY.get("aba")) nome = QUERY.get("aba");   // card fixo numa secao
   if (!document.querySelector('.aba[data-aba="' + nome + '"]')) nome = "imprimir";
   document.querySelectorAll(".aba").forEach(a => a.classList.toggle("on", a.dataset.aba === nome));
   document.querySelectorAll("#abas button").forEach(b => {
@@ -5633,7 +5701,7 @@ function abaMostra(nome){
     b.classList.toggle("ativa", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
   });
-  try { localStorage.setItem(ABA_LS, nome); } catch(e){}
+  if (!VOYAGER) try { localStorage.setItem(ABA_LS, nome); } catch(e){}
   requestAnimationFrame(() => {
     try {
       if (nome === "diag") desenha();
@@ -5646,6 +5714,7 @@ function abaMostra(nome){
   });
 }
 document.querySelectorAll("#abas button").forEach(b => b.onclick = () => abaMostra(b.dataset.aba));
+if (VOYAGER) enxugaVoyager();
 (() => { let ini = "imprimir"; try { ini = localStorage.getItem(ABA_LS) || ini; } catch(e){} abaMostra(ini); })();
 // ---------- Passo a passo do hardware ----------
 // a ordem de calibrar nao e a numeracao dos cards (parafusos antes do shaper).
